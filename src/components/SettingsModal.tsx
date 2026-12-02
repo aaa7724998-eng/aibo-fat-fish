@@ -1,7 +1,28 @@
-import { Bell, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Plug, RotateCcw, Smartphone, X } from 'lucide-react'
-import { useState } from 'react'
+import {
+  Bell,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Layers,
+  Plug,
+  RotateCcw,
+  Smartphone,
+  X,
+  Zap,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { ADVANCED_PROVIDERS, PROVIDERS } from '../config/providers'
 import { testProviderConnection } from '../services/aiClient'
+import {
+  type BackgroundStatus,
+  getBackgroundStatus,
+  requestFloatingOverlayPermission,
+  setBackgroundAiPush,
+  startFloatingPet,
+  stopFloatingPet,
+  triggerTestBackgroundAiPush,
+} from '../services/backgroundBridge'
 import { isNativeAndroid } from '../services/nativeBridge'
 import type { AppSettings, ProviderId, ThemeMode } from '../types/fish'
 
@@ -13,6 +34,7 @@ interface SettingsModalProps {
   onTriggerInstall: () => void
   onToggleNotifications: (enabled: boolean) => void
   onTestNotification: () => void
+  onToast: (msg: string) => void
   onClose: () => void
   onChangeSettings: (next: AppSettings) => void
   onResetAllData: () => void
@@ -26,6 +48,7 @@ export function SettingsModal({
   onTriggerInstall,
   onToggleNotifications,
   onTestNotification,
+  onToast,
   onClose,
   onChangeSettings,
   onResetAllData,
@@ -35,6 +58,18 @@ export function SettingsModal({
   )
   const [testing, setTesting] = useState(false)
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [bgStatus, setBgStatus] = useState<BackgroundStatus>({
+    isNative: false,
+    canDrawOverlay: false,
+    overlayRunning: false,
+    bgAiEnabled: false,
+    lastAiPushText: '',
+  })
+
+  useEffect(() => {
+    if (!open) return
+    void getBackgroundStatus().then(setBgStatus)
+  }, [open])
 
   if (!open) return null
 
@@ -407,6 +442,126 @@ export function SettingsModal({
             <button type="button" className="btn pink sm" onClick={onTestNotification}>
               <Bell size={14} /> 測試 5 秒後彈出大肥魚通知
             </button>
+          </div>
+
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              background: 'var(--whale-soft)',
+              border: '1.5px solid var(--whale-border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Layers size={15} /> 背景模式：桌面懸浮球 ＋ AI 早晚安推播
+            </strong>
+
+            <div style={{ fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+              <strong>🫧 手機懸浮球桌寵</strong>：滑其他 App 時，Aibo 會縮成圓球浮在螢幕邊邊偶爾冒泡吐槽，點開就能馬上聊天！
+            </div>
+
+            <div className="chip-row">
+              {!bgStatus.canDrawOverlay && bgStatus.isNative && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={async () => {
+                    try {
+                      const r = await requestFloatingOverlayPermission()
+                      if (r.granted) {
+                        setBgStatus(await getBackgroundStatus())
+                        onToast('✅ 已有懸浮視窗權限，現在可以啟動懸浮球！')
+                      } else {
+                        onToast('請在系統頁面打開「允許顯示在其他應用程式上層」再返回')
+                      }
+                    } catch (e) {
+                      onToast(e instanceof Error ? e.message : '開啟權限失敗')
+                    }
+                  }}
+                >
+                  🔐 1. 開啟懸浮視窗權限
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={`btn sm ${bgStatus.overlayRunning ? 'danger' : 'primary'}`}
+                onClick={async () => {
+                  try {
+                    if (bgStatus.overlayRunning) {
+                      await stopFloatingPet()
+                      onToast('已收起桌面懸浮球')
+                    } else {
+                      await startFloatingPet()
+                      onToast('🫧 大肥魚懸浮球已上浮到桌面！按 Home 鍵看看～')
+                    }
+                    setBgStatus(await getBackgroundStatus())
+                  } catch (e) {
+                    onToast(e instanceof Error ? e.message : '懸浮球操作失敗')
+                  }
+                }}
+              >
+                <Layers size={13} /> {bgStatus.overlayRunning ? '收起桌面懸浮球' : '開啟桌面懸浮球'}
+              </button>
+            </div>
+
+            <div
+              style={{
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>🧠 背景自動讀睡眠 ＋ AI 現場寫推播（08:30 / 22:30）</span>
+                <input
+                  type="checkbox"
+                  checked={bgStatus.bgAiEnabled}
+                  onChange={async (e) => {
+                    try {
+                      const nextVal = await setBackgroundAiPush(e.target.checked)
+                      setBgStatus((prev) => ({ ...prev, bgAiEnabled: nextVal }))
+                      onToast(
+                        nextVal
+                          ? '✅ 已開啟背景 AI 早晚安推播（會自動讀取昨晚睡眠！）'
+                          : '已關閉背景 AI 推播'
+                      )
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : '設定失敗')
+                    }
+                  }}
+                />
+              </label>
+
+              <button
+                type="button"
+                className="btn rice sm"
+                onClick={async () => {
+                  try {
+                    await triggerTestBackgroundAiPush()
+                    onToast('⚡ 已觸發背景 AI 任務！請按 Home 鍵，約 5 秒後會跳出 Gemini 現寫的通知！')
+                  } catch (err) {
+                    onToast(err instanceof Error ? err.message : '測試失敗')
+                  }
+                }}
+              >
+                <Zap size={14} /> 立即測試背景 AI 現場寫推播（讀睡眠＋呼叫模型）
+              </button>
+            </div>
           </div>
 
           <div style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>

@@ -1,0 +1,145 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { getActiveModelId } from '../config/providers'
+import type { AppPersistedState } from '../types/fish'
+import { summarizeSleepForPrompt } from './healthConnect'
+
+interface FishBackgroundPluginInterface {
+  getStatus: () => Promise<{
+    canDrawOverlay: boolean
+    overlayRunning: boolean
+    bgAiEnabled: boolean
+    lastAiPushText: string
+  }>
+  syncConfig: (opts: {
+    fishName: string
+    userCallsign: string
+    provider: string
+    apiKey: string
+    model: string
+    baseUrl: string
+    weightKg: string
+    personalitySummary: string
+    lastSleepSummary: string
+  }) => Promise<{ synced: boolean }>
+  requestOverlayPermission: () => Promise<{ granted: boolean; openedSettings?: boolean }>
+  startOverlay: () => Promise<{ running: boolean }>
+  stopOverlay: () => Promise<{ running: boolean }>
+  scheduleBackgroundAi: (opts: {
+    enabled: boolean
+    morningHour?: number
+    nightHour?: number
+  }) => Promise<{ enabled: boolean }>
+  triggerTestBackgroundAi: () => Promise<{ queued: boolean }>
+}
+
+const FishBackground = registerPlugin<FishBackgroundPluginInterface>('FishBackground')
+
+export interface BackgroundStatus {
+  isNative: boolean
+  canDrawOverlay: boolean
+  overlayRunning: boolean
+  bgAiEnabled: boolean
+  lastAiPushText: string
+}
+
+export async function getBackgroundStatus(): Promise<BackgroundStatus> {
+  if (!Capacitor.isNativePlatform()) {
+    return {
+      isNative: false,
+      canDrawOverlay: false,
+      overlayRunning: false,
+      bgAiEnabled: false,
+      lastAiPushText: '',
+    }
+  }
+  try {
+    const res = await FishBackground.getStatus()
+    return {
+      isNative: true,
+      canDrawOverlay: Boolean(res.canDrawOverlay),
+      overlayRunning: Boolean(res.overlayRunning),
+      bgAiEnabled: Boolean(res.bgAiEnabled),
+      lastAiPushText: res.lastAiPushText || '',
+    }
+  } catch {
+    return {
+      isNative: true,
+      canDrawOverlay: false,
+      overlayRunning: false,
+      bgAiEnabled: false,
+      lastAiPushText: '',
+    }
+  }
+}
+
+export async function syncNativeBackgroundConfig(state: AppPersistedState): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return
+  const provider = state.settings.activeProvider
+  const cfg = state.settings.providers[provider]
+  const t = state.personality.traits
+  const personalitySummary = `傲嬌${t.tsundere}/100、嘴賤${t.roast}/100、摸魚${t.laziness}/100、白飯執念${t.riceObsession}/100、黏人${t.affection}/100`
+  const callsign =
+    state.nicknames.find((n) => n.pinned)?.nickname ||
+    state.personality.userCallsign.trim() ||
+    '魚片'
+
+  try {
+    await FishBackground.syncConfig({
+      fishName: state.personality.fishName,
+      userCallsign: callsign,
+      provider,
+      apiKey: cfg.apiKey.trim(),
+      model: getActiveModelId(state.settings, provider),
+      baseUrl: cfg.baseUrl,
+      weightKg: state.vitals.weightKg.toFixed(1),
+      personalitySummary,
+      lastSleepSummary: summarizeSleepForPrompt(state.sleep.sessions),
+    })
+  } catch {
+    // ignore
+  }
+}
+
+export async function requestFloatingOverlayPermission(): Promise<{
+  granted: boolean
+  openedSettings?: boolean
+}> {
+  if (!Capacitor.isNativePlatform()) {
+    throw new Error('懸浮球桌寵需在安裝後的 Android APK 中開啟。')
+  }
+  return FishBackground.requestOverlayPermission()
+}
+
+export async function startFloatingPet(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) {
+    throw new Error('懸浮球桌寵需在安裝後的 Android APK 中開啟。')
+  }
+  const res = await FishBackground.startOverlay()
+  return Boolean(res.running)
+}
+
+export async function stopFloatingPet(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  const res = await FishBackground.stopOverlay()
+  return Boolean(res.running)
+}
+
+export async function setBackgroundAiPush(enabled: boolean): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) {
+    throw new Error('背景 AI 主動推播需在安裝後的 Android APK 中啟用。')
+  }
+  const res = await FishBackground.scheduleBackgroundAi({
+    enabled,
+    morningHour: 8,
+    nightHour: 22,
+  })
+  return Boolean(res.enabled)
+}
+
+export async function triggerTestBackgroundAiPush(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) {
+    throw new Error('背景 AI 測試推播需在安裝後的 Android APK 中執行。')
+  }
+  const res = await FishBackground.triggerTestBackgroundAi()
+  return Boolean(res.queued)
+}

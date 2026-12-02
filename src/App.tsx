@@ -18,6 +18,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { SleepView } from './components/SleepView'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
 import { generateSingleText, streamFishReply } from './services/aiClient'
+import { syncNativeBackgroundConfig } from './services/backgroundBridge'
 import {
   decayVitals,
   deriveMoodLabel,
@@ -162,11 +163,12 @@ export default function App() {
     }
   }, [])
 
-  // Debounced auto-save after hydration
+  // Debounced auto-save after hydration (+ sync native Android background worker config)
   useEffect(() => {
     if (!hydrated) return
     const timer = window.setTimeout(() => {
       void savePersistedState(state)
+      void syncNativeBackgroundConfig(state)
     }, 280)
     return () => window.clearTimeout(timer)
   }, [state, hydrated])
@@ -1083,6 +1085,7 @@ export default function App() {
         onTriggerInstall={() => void handleTriggerInstall()}
         onToggleNotifications={(en) => void handleToggleNotifications(en)}
         onTestNotification={() => void handleTestNotification()}
+        onToast={showToast}
         onClose={() => setSettingsOpen(false)}
         onChangeSettings={(next) => setState((prev) => ({ ...prev, settings: next }))}
         onResetAllData={() => {
