@@ -57,10 +57,11 @@
 .brand-sub {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
+  gap: 5px;
+  font-size: 11px;
   color: var(--ink-secondary);
   font-family: var(--font-mono);
+  white-space: nowrap;
 }
 
 .top-actions {
@@ -551,6 +552,16 @@
   border-color: var(--danger);
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.msg-markdown a {
+  color: var(--whale-strong);
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.msg-bubble.error a {
+  color: inherit;
 }
 
 .msg-markdown p {

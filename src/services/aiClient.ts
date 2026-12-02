@@ -229,7 +229,7 @@ function toGeminiToolDecl(spec: ToolSpec) {
 }
 
 async function streamGemini(options: StreamFishOptions, systemPrompt: string): Promise<void> {
-  const { settings, messages, signal, onChunk, tools, disableTools } = options
+  const { settings, messages, signal, onChunk, onReasoning, tools, disableTools } = options
   const cfg = settings.providers.gemini
   const model = getActiveModelId(settings, 'gemini')
   const baseUrl = normalizeBaseUrl(cfg.baseUrl, PROVIDERS.gemini.defaultBaseUrl)
@@ -237,7 +237,7 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
     model
   )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cfg.apiKey.trim())}`
 
-  const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = messages
+  const baseContents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = messages
     .filter((m) => !m.isError && (m.content.trim().length > 0 || (m.images && m.images.length > 0)))
     .map((m) => {
       const parts: Array<Record<string, unknown>> = []
@@ -250,6 +250,7 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
       return { role: m.role === 'assistant' ? 'model' : 'user', parts }
     })
 
+  const contents = [...baseContents]
   const useTools = !disableTools && !model.toLowerCase().includes('gemma')
 
   for (let round = 0; round < 3; round++) {
@@ -271,9 +272,10 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
       signal,
     })
 
-    // Graceful retry without tools if a model (e.g. Gemma) rejects functionDeclarations
+    // Graceful retry without tools (resetting partial tool turns) if model rejects tools or signatures
     if (!res.ok && res.status === 400 && useTools) {
       delete body.tools
+      body.contents = baseContents
       res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -286,7 +288,12 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
       throw new Error(await parseHttpError(res))
     }
 
-    const pendingCalls: Array<{ name: string; args: Record<string, unknown> }> = []
+    const pendingCalls: Array<{
+      id?: string
+      name: string
+      args: Record<string, unknown>
+    }> = []
+    const rawModelParts: Array<Record<string, unknown>> = []
     let emittedText = false
 
     await readSseStream(res, signal, (raw) => {
@@ -294,16 +301,37 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
         const json = JSON.parse(raw)
         const parts = json?.candidates?.[0]?.content?.parts
         if (!Array.isArray(parts)) return
-        for (const part of parts) {
-          if (typeof part?.text === 'string' && part.text.length > 0) {
+        for (const rawPart of parts) {
+          if (!rawPart || typeof rawPart !== 'object') continue
+          const part = rawPart as Record<string, unknown>
+
+          if (part.thought === true && typeof part.text === 'string' && part.text.length > 0) {
+            onReasoning?.(part.text)
+            if (part.thoughtSignature || part.thought_signature) {
+              rawModelParts.push(part)
+            }
+            continue
+          }
+
+          if (typeof part.text === 'string' && part.text.length > 0) {
             emittedText = true
             onChunk(part.text)
+            continue
           }
-          if (part?.functionCall?.name) {
-            pendingCalls.push({
-              name: String(part.functionCall.name),
-              args: (part.functionCall.args as Record<string, unknown>) ?? {},
-            })
+
+          if (part.functionCall && typeof part.functionCall === 'object') {
+            const fc = part.functionCall as Record<string, unknown>
+            if (fc.name) {
+              // Preserve the complete part verbatim (including thoughtSignature for Gemini 3.x)
+              rawModelParts.push(part)
+              pendingCalls.push({
+                id: typeof fc.id === 'string' ? fc.id : undefined,
+                name: String(fc.name),
+                args: (fc.args as Record<string, unknown>) ?? {},
+              })
+            }
+          } else if (part.thoughtSignature || part.thought_signature) {
+            rawModelParts.push(part)
           }
         }
       } catch {
@@ -312,7 +340,6 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
     })
 
     if (pendingCalls.length === 0 || emittedText) {
-      // Execute any side-effect tool calls if they arrived alongside text
       for (const call of pendingCalls) {
         executeTool(call.name, call.args, tools)
       }
@@ -321,12 +348,16 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
 
     contents.push({
       role: 'model',
-      parts: pendingCalls.map((c) => ({ functionCall: { name: c.name, args: c.args } })),
+      parts:
+        rawModelParts.length > 0
+          ? rawModelParts
+          : pendingCalls.map((c) => ({ functionCall: { name: c.name, args: c.args } })),
     })
     contents.push({
       role: 'user',
       parts: pendingCalls.map((c) => ({
         functionResponse: {
+          ...(c.id ? { id: c.id } : {}),
           name: c.name,
           response: { result: executeTool(c.name, c.args, tools) },
         },
