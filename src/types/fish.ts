@@ -36,6 +36,7 @@ export interface AppSettings {
   theme: ThemeMode
   live2dEnabled: boolean
   showInnerOsByDefault: boolean
+  notificationsEnabled: boolean
 }
 
 export type ExpressionId =

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Aibo 大肥魚</string>
+    <string name="title_activity_main">Aibo 大肥魚</string>
+    <string name="package_name">com.aibofatfish.app</string>
+    <string name="custom_url_scheme">com.aibofatfish.app</string>
+</resources>

@@ -2,7 +2,19 @@ import { ChevronDown, ChevronUp, Sparkles, Utensils } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXPRESSIONS, getExpressionMeta } from '../config/expressions'
 import { getWeightStage } from '../services/fishEngine'
+import { hapticFeed, hapticPet, hapticTap } from '../services/nativeBridge'
 import type { ExpressionId, FishVitals } from '../types/fish'
+
+export type StageMode = 'hero' | 'compact' | 'collapsed'
+
+interface TapParticle {
+  id: number
+  emoji: string
+  x: number
+  y: number
+  dx: number
+  dy: number
+}
 
 interface FishStageProps {
   fishName: string
@@ -11,10 +23,13 @@ interface FishStageProps {
   vitals: FishVitals
   bubbleText: string
   isSpeaking: boolean
+  stageMode: StageMode
+  onChangeStageMode: (mode: StageMode) => void
   onClearBubble: () => void
   onSelectExpression: (expr: ExpressionId) => void
   onToggleLive2d: () => void
   onPoke: () => void
+  onPet: () => void
   onFeedRice: () => void
 }
 
@@ -55,6 +70,13 @@ type Live2DModelInstance = Awaited<
   ReturnType<NonNullable<PixiGlobal['live2d']>['Live2DModel']['from']>
 >
 
+function getBackdropTimeKey(): 'day' | 'sunset' | 'night' {
+  const h = new Date().getHours()
+  if (h >= 16 && h < 19) return 'sunset'
+  if (h >= 21 || h < 5) return 'night'
+  return 'day'
+}
+
 export function FishStage({
   fishName,
   live2dEnabled,
@@ -62,23 +84,32 @@ export function FishStage({
   vitals,
   bubbleText,
   isSpeaking,
+  stageMode,
+  onChangeStageMode,
   onClearBubble,
   onSelectExpression,
   onToggleLive2d,
   onPoke,
+  onPet,
   onFeedRice,
 }: FishStageProps) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const stageWrapRef = useRef<HTMLDivElement>(null)
   const modelRef = useRef<Live2DModelInstance | null>(null)
   const gazeTargetRef = useRef({ x: 0, y: 0 })
   const gazeCurrentRef = useRef({ x: 0, y: 0 })
+  const longPressTimerRef = useRef<number | null>(null)
+  const didLongPressRef = useRef(false)
+  const particleIdRef = useRef(1)
 
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'fallback'>('loading')
-  const [collapsed, setCollapsed] = useState(false)
-  const [pokedAnim, setPokedAnim] = useState(false)
+  const [jellyAnim, setJellyAnim] = useState(false)
   const [ricePopKey, setRicePopKey] = useState(0)
+  const [particles, setParticles] = useState<TapParticle[]>([])
+  const [timeKey] = useState<'day' | 'sunset' | 'night'>(() => getBackdropTimeKey())
 
   const weightStage = getWeightStage(vitals.weightKg)
+  const collapsed = stageMode === 'collapsed'
 
   useEffect(() => {
     if (!bubbleText) return
@@ -119,7 +150,7 @@ export function FishStage({
       try {
         const rect = host.getBoundingClientRect()
         const width = Math.max(200, Math.round(rect.width))
-        const height = Math.max(150, Math.round(rect.height))
+        const height = Math.max(140, Math.round(rect.height))
 
         pixiApp = new PIXI.Application({
           autoStart: true,
@@ -158,16 +189,15 @@ export function FishStage({
           const h = Math.round(r.height)
           pixiApp.renderer.resize(w, h)
 
-          const isCompact = h < 270
-          const scaleByH = (h * (isCompact ? 1.6 : 1.05)) / baseH
-          const scaleByW = (w * (isCompact ? 0.96 : 0.96)) / baseW
+          const isCompact = h < 230
+          const scaleByH = (h * (isCompact ? 1.72 : 1.18)) / baseH
+          const scaleByW = (w * 0.96) / baseW
           const scale = Math.max(0.05, Math.min(scaleByH, scaleByW))
 
-          // Subtle plump horizontal scale hint as the fish gains weight!
-          const plumpX = 1 + Math.min(0.09, Math.max(0, (vitals.weightKg - 38) * 0.0022))
+          const plumpX = 1 + Math.min(0.1, Math.max(0, (vitals.weightKg - 38) * 0.0024))
           modelRef.current.scale.set(scale * plumpX, scale)
           modelRef.current.x = w * 0.5
-          modelRef.current.y = isCompact ? h * 0.72 : h * 0.56
+          modelRef.current.y = isCompact ? h * 0.74 : h * 0.58
         }
 
         fitModel()
@@ -193,10 +223,10 @@ export function FishStage({
 
         idleTimer = window.setInterval(() => {
           gazeTargetRef.current = {
-            x: (Math.random() - 0.5) * 0.68,
+            x: (Math.random() - 0.5) * 0.7,
             y: (Math.random() - 0.5) * 0.4,
           }
-        }, 4000)
+        }, 3800)
 
         setModelStatus('ready')
       } catch {
@@ -245,23 +275,91 @@ export function FishStage({
     gazeTargetRef.current = { x: 0, y: 0.1 }
   }, [isSpeaking])
 
-  const handlePoke = () => {
-    setPokedAnim(true)
-    gazeTargetRef.current = { x: (Math.random() - 0.5) * 0.8, y: 0.25 }
+  const spawnParticles = (emojis: string[], clientX?: number, clientY?: number) => {
+    const rect = stageWrapRef.current?.getBoundingClientRect()
+    const baseX = rect && clientX ? clientX - rect.left : (rect?.width ?? 300) * 0.5
+    const baseY = rect && clientY ? clientY - rect.top : (rect?.height ?? 220) * 0.45
+
+    const created: TapParticle[] = emojis.map((emoji) => ({
+      id: particleIdRef.current++,
+      emoji,
+      x: baseX + (Math.random() - 0.5) * 28,
+      y: baseY + (Math.random() - 0.5) * 16,
+      dx: (Math.random() - 0.5) * 86,
+      dy: -(42 + Math.random() * 56),
+    }))
+
+    setParticles((prev) => [...prev.slice(-10), ...created])
+    window.setTimeout(() => {
+      const ids = new Set(created.map((p) => p.id))
+      setParticles((prev) => prev.filter((p) => !ids.has(p.id)))
+    }, 920)
+  }
+
+  const triggerJelly = () => {
+    setJellyAnim(false)
+    window.requestAnimationFrame(() => setJellyAnim(true))
+    window.setTimeout(() => setJellyAnim(false), 450)
+  }
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    didLongPressRef.current = false
+    const x = e.clientX
+    const y = e.clientY
+    longPressTimerRef.current = window.setTimeout(() => {
+      didLongPressRef.current = true
+      void hapticPet()
+      triggerJelly()
+      spawnParticles(['💗', '🌸', '✨', '💗'], x, y)
+      gazeTargetRef.current = { x: 0, y: 0.25 }
+      onPet()
+    }, 440)
+  }
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+    if (didLongPressRef.current) return
+
+    void hapticTap()
+    triggerJelly()
+    spawnParticles(['🫧', '💢', '✨'], e.clientX, e.clientY)
+    gazeTargetRef.current = { x: (Math.random() - 0.5) * 0.8, y: 0.2 }
     onPoke()
-    window.setTimeout(() => setPokedAnim(false), 260)
+  }
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
   }
 
   const handleFeed = () => {
+    void hapticFeed()
     setRicePopKey((k) => k + 1)
+    triggerJelly()
+    spawnParticles(['🍚', '✨', '🫧'])
     onFeedRice()
   }
 
   return (
     <section
-      className={`fish-stage ${collapsed ? 'collapsed' : 'expanded'}`}
+      className={`fish-stage ${stageMode}`}
+      data-time={timeKey}
       aria-label="Aibo 大肥魚互動舞台"
     >
+      <div className="aquarium-fx" aria-hidden="true">
+        <div className="aq-glow" />
+        <span className="aq-bubble b1" />
+        <span className="aq-bubble b2" />
+        <span className="aq-bubble b3" />
+        <span className="aq-bubble b4" />
+        <span className="aq-bubble b5" />
+      </div>
+
       {collapsed ? (
         <div className="collapsed-stage-bar">
           <div className="collapsed-left">
@@ -269,10 +367,15 @@ export function FishStage({
               src="./icons/aibo-icon.png"
               alt={fishName}
               className="collapsed-avatar"
-              onClick={handlePoke}
+              onClick={() => {
+                void hapticTap()
+                onPoke()
+              }}
             />
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }}>{weightStage.label}</div>
+              <div style={{ fontSize: 13, fontWeight: 800 }}>
+                Lv.{weightStage.level} {weightStage.label}
+              </div>
               <div className="brand-sub">
                 <span>{vitals.weightKg.toFixed(1)} kg</span>
                 <span>·</span>
@@ -283,13 +386,13 @@ export function FishStage({
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="stage-chip-btn rice" onClick={handleFeed}>
-              <Utensils size={13} /> 餵飯
+            <button type="button" className="game-chip-btn rice" onClick={handleFeed}>
+              <Utensils size={12} /> 餵飯
             </button>
             <button
               type="button"
-              className="stage-chip-btn"
-              onClick={() => setCollapsed(false)}
+              className="game-chip-btn"
+              onClick={() => onChangeStageMode('hero')}
               aria-label="展開舞台"
             >
               <ChevronDown size={14} /> 展開
@@ -298,31 +401,63 @@ export function FishStage({
         </div>
       ) : (
         <>
-          <div className="stage-canvas-wrap">
-            {bubbleText && (
+          <div ref={stageWrapRef} className="stage-canvas-wrap">
+            {bubbleText ? (
               <div className="stage-bubble" role="status">
                 {bubbleText}
+              </div>
+            ) : (
+              <div className="stage-rank-hud">
+                <div className="rank-top-line">
+                  <span className="rank-lv-badge">Lv.{weightStage.level}</span>
+                  <span>{weightStage.label}</span>
+                </div>
+                <div className="rank-bar-track">
+                  <div className="rank-bar-fill" style={{ width: `${weightStage.progressPct}%` }} />
+                </div>
               </div>
             )}
 
             {ricePopKey > 0 && (
-              <div key={ricePopKey} className="floating-rice-pop">
-                +1 碗白飯 🍚
-              </div>
+              <>
+                <div key={`arc_${ricePopKey}`} className="rice-throw-arc">
+                  🍚
+                </div>
+                <div key={`pop_${ricePopKey}`} className="floating-rice-pop">
+                  +1 碗白飯 🍚
+                </div>
+              </>
             )}
+
+            {particles.map((p) => (
+              <span
+                key={p.id}
+                className="tap-particle"
+                style={
+                  {
+                    left: `${p.x}px`,
+                    top: `${p.y}px`,
+                    '--dx': `${p.dx}px`,
+                    '--dy': `${p.dy}px`,
+                  } as React.CSSProperties
+                }
+              >
+                {p.emoji}
+              </span>
+            ))}
 
             <div className="stage-top-controls">
               <button
                 type="button"
-                className="stage-chip-btn rice"
+                className="game-chip-btn rice"
                 onClick={handleFeed}
-                title="餵一碗白飯"
+                title="投餵一碗白飯"
               >
                 <Utensils size={12} /> 餵白飯
               </button>
               <button
                 type="button"
-                className="stage-chip-btn"
+                className="game-chip-btn"
                 onClick={onToggleLive2d}
                 title="切換 Live2D / 輕量頭像"
               >
@@ -330,48 +465,56 @@ export function FishStage({
               </button>
               <button
                 type="button"
-                className="stage-chip-btn"
-                onClick={() => setCollapsed(true)}
-                aria-label="收合舞台"
+                className="game-chip-btn"
+                onClick={() => onChangeStageMode(stageMode === 'hero' ? 'compact' : 'collapsed')}
+                aria-label="縮放舞台"
               >
-                <ChevronUp size={13} /> 收合
+                <ChevronUp size={13} /> {stageMode === 'hero' ? '縮小' : '收合'}
               </button>
             </div>
 
             {live2dEnabled && modelStatus !== 'fallback' ? (
               <div
                 ref={hostRef}
-                className="stage-canvas-host"
-                onClick={handlePoke}
-                title="點一下戳戳大肥魚！"
+                className={`stage-canvas-host ${jellyAnim ? 'jelly' : ''}`}
+                onPointerDown={handlePointerDown}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                title="短按戳戳・長按摸頭！"
               />
             ) : (
-              <div className="stage-fallback" onClick={handlePoke} title="點一下戳戳大肥魚！">
+              <div
+                className="stage-fallback"
+                onPointerDown={handlePointerDown}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+              >
                 <img
                   src="./icons/aibo-icon.png"
                   alt={fishName}
-                  className={`stage-fallback-avatar ${pokedAnim ? 'poked' : ''}`}
+                  className={`stage-fallback-avatar ${jellyAnim ? 'jelly' : ''}`}
                   style={{
-                    transform: pokedAnim
-                      ? 'scale(1.12, 0.92)'
-                      : `scaleX(${weightStage.scaleFactor})`,
+                    transform: jellyAnim ? undefined : `scaleX(${weightStage.scaleFactor})`,
                   }}
                 />
-                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                  戳一下 {fishName} 互動
-                </span>
               </div>
+            )}
+
+            {stageMode === 'hero' && (
+              <div className="stage-hint-pill">👆 輕戳互動 · 長按摸頭 💗</div>
             )}
 
             <div className="stage-vitals-strip">
               <div className="vitals-badges">
-                <span className="vital-tag whale">🐋 {weightStage.label}</span>
                 <span className="vital-tag mono">{vitals.weightKg.toFixed(1)} kg</span>
                 <span className="vital-tag rice mono">
                   🍚 今日 {vitals.riceBowlsToday.toFixed(1)} 碗
                 </span>
+                <span className="vital-tag pink">♥ {vitals.moodLabel.split('・')[0]}</span>
               </div>
-              <span className="vital-tag mono" style={{ color: 'var(--ink-secondary)' }}>
+              <span className="vital-tag mono" style={{ color: 'var(--whale)' }}>
                 飽 {Math.round(vitals.fullness)}%
               </span>
             </div>

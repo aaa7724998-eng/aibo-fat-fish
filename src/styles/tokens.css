@@ -1,39 +1,45 @@
 :root {
-  /* Coastal Deep-Sea Ceramic Light Palette */
-  --bg-canvas: #f2f6fb;
+  /* Japanese Anime Mobile Game Palette — Bright Ocean Sky Day */
+  --bg-canvas: #eaf3ff;
   --bg-surface: #ffffff;
-  --bg-subtle: #e9f0f9;
-  --bg-stage-top: #dcebfb;
-  --bg-stage-bottom: #f4f8fd;
-  --bg-os: #eef4fc;
+  --bg-subtle: #f1f6fe;
+  --bg-os: #eef5ff;
 
-  --ink-primary: #132236;
-  --ink-secondary: #4c617a;
-  --ink-muted: #788ea7;
+  --ink-primary: #172742;
+  --ink-secondary: #4e6382;
+  --ink-muted: #7c92b0;
 
-  --whale: #1b6bd4;
-  --whale-strong: #1354ac;
-  --whale-soft: rgba(27, 107, 212, 0.11);
-  --whale-border: rgba(27, 107, 212, 0.24);
+  --whale: #1b7ef2;
+  --whale-strong: #1361c4;
+  --whale-depth: #1153a8;
+  --whale-soft: rgba(27, 126, 242, 0.13);
+  --whale-border: rgba(27, 126, 242, 0.34);
 
-  --rice: #d67e1c;
-  --rice-soft: rgba(214, 126, 28, 0.13);
+  --pink: #ff6b9a;
+  --pink-depth: #d64575;
+  --pink-soft: rgba(255, 107, 154, 0.15);
 
-  --danger: #d1434b;
-  --danger-soft: rgba(209, 67, 75, 0.11);
-  --success: #1d8a5b;
-  --success-soft: rgba(29, 138, 91, 0.12);
+  --rice: #f59e0b;
+  --rice-depth: #c47700;
+  --rice-soft: rgba(245, 158, 11, 0.16);
 
-  --border-subtle: rgba(19, 34, 54, 0.09);
-  --border-strong: rgba(19, 34, 54, 0.16);
+  --danger: #e54857;
+  --danger-soft: rgba(229, 72, 87, 0.13);
+  --success: #16a36b;
+  --success-soft: rgba(22, 163, 107, 0.14);
 
-  --shadow-sm: 0 2px 8px rgba(19, 34, 54, 0.05);
-  --shadow-md: 0 8px 24px rgba(19, 34, 54, 0.08);
-  --shadow-sheet: 0 -10px 34px rgba(19, 34, 54, 0.14);
+  --border-subtle: rgba(23, 39, 66, 0.1);
+  --border-strong: rgba(23, 39, 66, 0.18);
+  --card-bevel: 0 4px 0 rgba(27, 126, 242, 0.12), 0 8px 20px rgba(23, 39, 66, 0.06);
 
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
+  --shadow-sm: 0 3px 10px rgba(23, 39, 66, 0.06);
+  --shadow-md: 0 10px 26px rgba(23, 39, 66, 0.11);
+  --shadow-dock: 0 10px 30px rgba(23, 39, 66, 0.14);
+  --shadow-sheet: 0 -10px 36px rgba(23, 39, 66, 0.16);
+
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
   --radius-pill: 999px;
 
   --font-sans: 'Plus Jakarta Sans', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -44,36 +50,43 @@
 }
 
 [data-theme='dark'] {
-  --bg-canvas: #0b1420;
-  --bg-surface: #121f30;
-  --bg-subtle: #192a40;
-  --bg-stage-top: #10243d;
-  --bg-stage-bottom: #0d1827;
-  --bg-os: #16263b;
+  /* Japanese Anime Mobile Game Palette — Starry Deep-Sea Night */
+  --bg-canvas: #0d1628;
+  --bg-surface: #16233b;
+  --bg-subtle: #1d2e4c;
+  --bg-os: #1a2d4b;
 
-  --ink-primary: #eaf2fb;
-  --ink-secondary: #a8bdd4;
-  --ink-muted: #7087a1;
+  --ink-primary: #eff6ff;
+  --ink-secondary: #a8c0df;
+  --ink-muted: #7089aa;
 
-  --whale: #4f9cff;
-  --whale-strong: #73b1ff;
-  --whale-soft: rgba(79, 156, 255, 0.15);
-  --whale-border: rgba(79, 156, 255, 0.3);
+  --whale: #4ea4ff;
+  --whale-strong: #76bbff;
+  --whale-depth: #2468b8;
+  --whale-soft: rgba(78, 164, 255, 0.18);
+  --whale-border: rgba(78, 164, 255, 0.38);
 
-  --rice: #f0a449;
-  --rice-soft: rgba(240, 164, 73, 0.16);
+  --pink: #ff7eaa;
+  --pink-depth: #c84977;
+  --pink-soft: rgba(255, 126, 170, 0.2);
 
-  --danger: #f0656d;
-  --danger-soft: rgba(240, 101, 109, 0.16);
-  --success: #38c084;
-  --success-soft: rgba(56, 192, 132, 0.16);
+  --rice: #ffb547;
+  --rice-depth: #b87312;
+  --rice-soft: rgba(255, 181, 71, 0.2);
 
-  --border-subtle: rgba(234, 242, 251, 0.09);
-  --border-strong: rgba(234, 242, 251, 0.18);
+  --danger: #ff6b78;
+  --danger-soft: rgba(255, 107, 120, 0.18);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.18);
 
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.35);
-  --shadow-sheet: 0 -12px 36px rgba(0, 0, 0, 0.5);
+  --border-subtle: rgba(239, 246, 255, 0.11);
+  --border-strong: rgba(239, 246, 255, 0.2);
+  --card-bevel: 0 4px 0 rgba(0, 0, 0, 0.34), 0 8px 22px rgba(0, 0, 0, 0.28);
+
+  --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4);
+  --shadow-dock: 0 10px 32px rgba(0, 0, 0, 0.48);
+  --shadow-sheet: 0 -12px 38px rgba(0, 0, 0, 0.54);
 }
 
 *,

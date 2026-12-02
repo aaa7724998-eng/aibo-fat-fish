@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatView } from './components/ChatView'
-import { FishStage } from './components/FishStage'
+import { FishStage, type StageMode } from './components/FishStage'
 import { MemoryView } from './components/MemoryView'
 import { MomentsView } from './components/MomentsView'
 import { PersonalityLabView } from './components/PersonalityLabView'
@@ -19,12 +19,20 @@ import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers
 import { generateSingleText, streamFishReply } from './services/aiClient'
 import {
   decayVitals,
+  deriveMoodLabel,
   feedTokensAndUpdateVitals,
+  getPetReaction,
   getPokeReaction,
   getWeightStage,
 } from './services/fishEngine'
 import { runBackgroundMemoryExtractor } from './services/memoryExtractor'
 import { generateFishMoment, replyToMomentComment } from './services/momentsEngine'
+import {
+  cancelDailyFishNotifications,
+  scheduleDailyFishNotifications,
+  sendTestFishNotification,
+  syncNativeStatusBar,
+} from './services/nativeBridge'
 import { buildFishSystemPrompt } from './services/promptBuilder'
 import {
   createInitialState,
@@ -66,6 +74,7 @@ export default function App() {
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
   const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
   const [stageBubble, setStageBubble] = useState('')
+  const [stageMode, setStageMode] = useState<StageMode>('hero')
   const [toast, setToast] = useState('')
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
@@ -151,7 +160,7 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [state, hydrated])
 
-  // Theme resolver
+  // Theme resolver + native Android StatusBar sync
   useEffect(() => {
     const mode = state.settings.theme
     const apply = () => {
@@ -159,6 +168,7 @@ export default function App() {
         mode === 'dark' ||
         (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
       document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      void syncNativeStatusBar(dark)
     }
     apply()
     if (mode === 'system') {
@@ -235,6 +245,55 @@ export default function App() {
       },
     }))
   }, [])
+
+  const handlePet = useCallback(() => {
+    const current = stateRef.current
+    const reaction = getPetReaction(current.personality)
+    setStageBubble(reaction.text)
+    setState((prev) => {
+      const nextMood = Number(Math.min(1, prev.vitals.mood + 0.14).toFixed(2))
+      return {
+        ...prev,
+        activeExpression: reaction.expression,
+        vitals: {
+          ...prev.vitals,
+          mood: nextMood,
+          moodLabel: deriveMoodLabel(prev.vitals.fullness, nextMood),
+          lastActiveAt: Date.now(),
+        },
+      }
+    })
+  }, [])
+
+  const handleToggleNotifications = useCallback(
+    async (enabled: boolean) => {
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, notificationsEnabled: enabled },
+      }))
+      const snap = stateRef.current
+      if (enabled) {
+        const res = await scheduleDailyFishNotifications(
+          snap.personality.fishName,
+          snap.personality.userCallsign
+        )
+        showToast(res.message)
+      } else {
+        await cancelDailyFishNotifications()
+        showToast('已關閉每日大肥魚主動通知')
+      }
+    },
+    [showToast]
+  )
+
+  const handleTestNotification = useCallback(async () => {
+    const snap = stateRef.current
+    const res = await sendTestFishNotification(
+      snap.personality.fishName,
+      snap.personality.userCallsign
+    )
+    showToast(res.message)
+  }, [showToast])
 
   const handleFeedRice = useCallback(() => {
     const current = stateRef.current
@@ -681,6 +740,8 @@ export default function App() {
               vitals={state.vitals}
               bubbleText={stageBubble}
               isSpeaking={isStreaming}
+              stageMode={stageMode}
+              onChangeStageMode={setStageMode}
               onClearBubble={() => setStageBubble('')}
               onSelectExpression={(expr: ExpressionId) =>
                 setState((prev) => ({ ...prev, activeExpression: expr }))
@@ -692,6 +753,7 @@ export default function App() {
                 }))
               }
               onPoke={handlePoke}
+              onPet={handlePet}
               onFeedRice={handleFeedRice}
             />
 
@@ -702,6 +764,10 @@ export default function App() {
               hasApiKey={connected}
               memoryCount={state.memories.length}
               showInnerOsByDefault={state.settings.showInnerOsByDefault}
+              stageMode={stageMode}
+              onToggleDrawer={() =>
+                setStageMode((m) => (m === 'hero' ? 'compact' : 'hero'))
+              }
               onSend={(t, imgs) => void handleSend(t, imgs)}
               onStop={handleStop}
               onFeedback={handleFeedback}
@@ -825,45 +891,47 @@ export default function App() {
         )}
       </main>
 
-      <nav className="bottom-nav" aria-label="主要導覽">
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
-          onClick={() => setActiveTab('chat')}
-        >
-          <Fish size={19} />
-          <span>養魚互動</span>
-        </button>
+      <div className="bottom-dock-wrap">
+        <nav className="bottom-nav" aria-label="主要導覽">
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
+            onClick={() => setActiveTab('chat')}
+          >
+            <Fish size={19} />
+            <span>養魚互動</span>
+          </button>
 
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'moments' ? 'active' : ''}`}
-          onClick={() => setActiveTab('moments')}
-        >
-          <Sparkles size={19} />
-          <span>朋友圈</span>
-          {state.moments.length > 0 && <span className="nav-badge">{state.moments.length}</span>}
-        </button>
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'moments' ? 'active' : ''}`}
+            onClick={() => setActiveTab('moments')}
+          >
+            <Sparkles size={19} />
+            <span>朋友圈</span>
+            {state.moments.length > 0 && <span className="nav-badge">{state.moments.length}</span>}
+          </button>
 
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'memory' ? 'active' : ''}`}
-          onClick={() => setActiveTab('memory')}
-        >
-          <BookHeart size={19} />
-          <span>認識我</span>
-          {state.memories.length > 0 && <span className="nav-badge">{state.memories.length}</span>}
-        </button>
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'memory' ? 'active' : ''}`}
+            onClick={() => setActiveTab('memory')}
+          >
+            <BookHeart size={19} />
+            <span>認識我</span>
+            {state.memories.length > 0 && <span className="nav-badge">{state.memories.length}</span>}
+          </button>
 
-        <button
-          type="button"
-          className={`nav-item ${activeTab === 'lab' ? 'active' : ''}`}
-          onClick={() => setActiveTab('lab')}
-        >
-          <FlaskConical size={19} />
-          <span>人格實驗</span>
-        </button>
-      </nav>
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'lab' ? 'active' : ''}`}
+            onClick={() => setActiveTab('lab')}
+          >
+            <FlaskConical size={19} />
+            <span>人格實驗</span>
+          </button>
+        </nav>
+      </div>
 
       <SettingsModal
         open={settingsOpen}
@@ -871,6 +939,8 @@ export default function App() {
         canNativeInstall={Boolean(installPrompt)}
         isInstalledPwa={isInstalledPwa}
         onTriggerInstall={() => void handleTriggerInstall()}
+        onToggleNotifications={(en) => void handleToggleNotifications(en)}
+        onTestNotification={() => void handleTestNotification()}
         onClose={() => setSettingsOpen(false)}
         onChangeSettings={(next) => setState((prev) => ({ ...prev, settings: next }))}
         onResetAllData={() => {

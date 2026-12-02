@@ -1,7 +1,8 @@
-import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Plug, RotateCcw, Smartphone, X } from 'lucide-react'
+import { Bell, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Plug, RotateCcw, Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { ADVANCED_PROVIDERS, PROVIDERS } from '../config/providers'
 import { testProviderConnection } from '../services/aiClient'
+import { isNativeAndroid } from '../services/nativeBridge'
 import type { AppSettings, ProviderId, ThemeMode } from '../types/fish'
 
 interface SettingsModalProps {
@@ -10,6 +11,8 @@ interface SettingsModalProps {
   canNativeInstall: boolean
   isInstalledPwa: boolean
   onTriggerInstall: () => void
+  onToggleNotifications: (enabled: boolean) => void
+  onTestNotification: () => void
   onClose: () => void
   onChangeSettings: (next: AppSettings) => void
   onResetAllData: () => void
@@ -21,6 +24,8 @@ export function SettingsModal({
   canNativeInstall,
   isInstalledPwa,
   onTriggerInstall,
+  onToggleNotifications,
+  onTestNotification,
   onClose,
   onChangeSettings,
   onResetAllData,
@@ -363,6 +368,46 @@ export function SettingsModal({
               }
             />
           </label>
+
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              background: 'var(--bg-subtle)',
+              border: '1.5px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 13.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Bell size={15} /> 每日大肥魚主動通知（12:15 / 21:30 / 23:45）
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.notificationsEnabled}
+                onChange={(e) => onToggleNotifications(e.target.checked)}
+              />
+            </label>
+            <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+              {isNativeAndroid()
+                ? '已偵測到 Android 原生 App！開啟後大肥魚會在飯點與深夜主動發手機通知密你。'
+                : '安裝 Android APK 後即可在沒開 App 時收到大肥魚主動通知。'}
+            </div>
+            <button type="button" className="btn pink sm" onClick={onTestNotification}>
+              <Bell size={14} /> 測試 5 秒後彈出大肥魚通知
+            </button>
+          </div>
 
           <div style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
             <button

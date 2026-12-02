@@ -148,7 +148,11 @@ export function MomentsView({
                         : undefined
                     }
                   >
-                    <Heart size={14} fill={post.liked ? 'currentColor' : 'none'} />
+                    <Heart
+                      size={14}
+                      className={post.liked ? 'heart-burst' : undefined}
+                      fill={post.liked ? 'currentColor' : 'none'}
+                    />
                     {post.liked ? '已按讚' : '按讚'}
                   </button>
                   <span

@@ -149,6 +149,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   live2dEnabled: true,
   showInnerOsByDefault: false,
+  notificationsEnabled: true,
 }
 
 export function getActiveModelId(settings: AppSettings, providerId = settings.activeProvider): string {

@@ -73,15 +73,46 @@ export function MemoryView({
   return (
     <div className="page-scroll">
       <div className="card">
-        <div className="card-header">
-          <h2 className="card-title">🤝 關係進度：Lv.{rel.level} {rel.label}</h2>
-          <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--whale)' }}>
-            相識第 {daysTogether} 天
-          </span>
-        </div>
-        <p className="card-desc">{rel.hint}</p>
-        <div className="progress-track" style={{ marginBottom: 12 }}>
-          <div className="progress-fill" style={{ width: `${rel.progressPct}%` }} />
+        <div className="rel-hero-row">
+          <div className="rel-ring-wrap" aria-label={`關係進度 ${rel.progressPct}%`}>
+            <svg viewBox="0 0 80 80" width="78" height="78">
+              <circle
+                cx="40"
+                cy="40"
+                r="33"
+                fill="none"
+                stroke="var(--bg-subtle)"
+                strokeWidth="7"
+              />
+              <circle
+                cx="40"
+                cy="40"
+                r="33"
+                fill="none"
+                stroke="var(--whale)"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={`${Math.round((rel.progressPct / 100) * 207)} 207`}
+                transform="rotate(-90 40 40)"
+                style={{ transition: 'stroke-dasharray 0.45s ease' }}
+              />
+            </svg>
+            <div className="rel-ring-label">
+              <span>Lv.{rel.level}</span>
+            </div>
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="card-header" style={{ marginBottom: 4 }}>
+              <h2 className="card-title">{rel.label}</h2>
+              <span style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: 'var(--pink)', fontWeight: 700 }}>
+                第 {daysTogether} 天
+              </span>
+            </div>
+            <p className="card-desc" style={{ marginBottom: 0 }}>
+              {rel.hint}
+            </p>
+          </div>
         </div>
 
         <div className="moment-stat-card">

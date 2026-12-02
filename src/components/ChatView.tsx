@@ -23,6 +23,8 @@ interface ChatViewProps {
   hasApiKey: boolean
   memoryCount: number
   showInnerOsByDefault: boolean
+  stageMode: 'hero' | 'compact' | 'collapsed'
+  onToggleDrawer: () => void
   onSend: (text: string, images: ChatImage[]) => void
   onStop: () => void
   onFeedback: (messageId: string, rating: FeedbackRating, tag?: string) => void
@@ -53,8 +55,10 @@ function MessageOsDrawer({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Brain size={13} /> 偷看大肥魚內心戲 (OS)
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span className="os-pulse-dot" />
+          <Brain size={13} />
+          {open ? '隱藏嘴硬內心戲 (OS)' : '偵測到內心戲…點擊偷看'}
         </span>
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
@@ -70,6 +74,8 @@ export function ChatView({
   hasApiKey,
   memoryCount,
   showInnerOsByDefault,
+  stageMode,
+  onToggleDrawer,
   onSend,
   onStop,
   onFeedback,
@@ -122,6 +128,16 @@ export function ChatView({
 
   return (
     <div className="chat-column">
+      <button
+        type="button"
+        className="drawer-handle-bar"
+        onClick={onToggleDrawer}
+        aria-label="切換對話抽屜高度"
+      >
+        <span className="drawer-pill" />
+        <span>{stageMode === 'hero' ? '點此展開專心聊天' : '點此回到大隻 Aibo 互動'}</span>
+      </button>
+
       <div ref={scrollRef} className="chat-scroll">
         {messages.length === 0 ? (
           <div className="welcome-card">
@@ -207,10 +223,14 @@ export function ChatView({
                         className="msg-markdown"
                         dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }}
                       />
+                    ) : msg.isStreaming ? (
+                      <div className="typing-bubbles" aria-label="大肥魚思考中">
+                        <span />
+                        <span />
+                        <span />
+                      </div>
                     ) : (
-                      <span style={{ color: 'var(--ink-muted)' }}>
-                        {msg.isStreaming ? '大肥魚正在偷想內心戲…' : '（空白回覆）'}
-                      </span>
+                      <span style={{ color: 'var(--ink-muted)' }}>（空白回覆）</span>
                     )
                   ) : (
                     <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>

@@ -5,6 +5,7 @@ import { buildPersonalityDirectives } from '../services/promptBuilder'
 import type { PersonalityConfig, PersonalitySnapshot, PersonalityTraits } from '../types/fish'
 import { parseInnerOs } from '../utils/innerOs'
 import { formatRelativeTime } from '../utils/tokens'
+import { TraitRadarChart } from './TraitRadarChart'
 
 interface PersonalityLabViewProps {
   personality: PersonalityConfig
@@ -125,6 +126,8 @@ export function PersonalityLabView({
             {showPromptPreview ? '隱藏提示詞' : '看生成指令'}
           </button>
         </div>
+
+        <TraitRadarChart traits={personality.traits} />
 
         <div className="slider-list">
           {TRAIT_DESCRIPTORS.map((desc) => {

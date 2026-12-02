@@ -287,3 +287,27 @@ export function getPokeReaction(
   }
   return { text: pool[0].text, expression: pool[0].expression }
 }
+
+export function getPetReaction(
+  personality: PersonalityConfig
+): { text: string; expression: ExpressionId } {
+  const { tsundere, affection } = personality.traits
+  const callsign = personality.userCallsign.trim() || '魚片'
+
+  if (tsundere >= 65) {
+    return {
+      text: `唔……${callsign}別一直摸頭啦，尾鰭都要不自覺亂甩了！才、才沒有很舒服喔！`,
+      expression: '5QAQ',
+    }
+  }
+  if (affection >= 60) {
+    return {
+      text: `呼嚕嚕～被${callsign}摸頭超充電的 💗 可以再多摸兩秒嗎～`,
+      expression: '5QAQ',
+    }
+  }
+  return {
+    text: `嗯？突然順毛是什麼操作？好吧，看在你這麼有誠意的份上准許摸三秒。`,
+    expression: '3clever',
+  }
+}

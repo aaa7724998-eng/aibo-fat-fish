@@ -1,0 +1,68 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK (Debug Signed)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p release-out
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-out/aibo-fat-fish.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aibo-fat-fish-apk
+          path: release-out/aibo-fat-fish.apk
+
+      - name: Publish latest APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Aibo 大肥魚 Android App (最新 APK)
+          body: |
+            🐋 **Aibo 大肥魚** 最新自動編譯的 Android 安裝檔！
+
+            ### 安裝方式
+            1. 用安卓手機點下方 **`aibo-fat-fish.apk`** 直接下載。
+            2. 點擊下載好的檔案進行安裝（首次安裝請允許「未知來源應用程式」）。
+            3. 開啟後可到右上角設定貼上免費 Google Gemini API Key，並測試「5 秒後彈出大肥魚通知」🔔。
+          files: release-out/aibo-fat-fish.apk
+          prerelease: false
+          make_latest: true
