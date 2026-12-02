@@ -1,5 +1,5 @@
-const CACHE_NAME = 'aibo-fat-fish-v1'
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/aibo-icon.png', './icons/icon.svg']
+const CACHE_NAME = 'aibo-fat-fish-v2'
+const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/aibo-icon.png', './icons/icon.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

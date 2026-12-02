@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Plug, RotateCcw, X } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Plug, RotateCcw, Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { ADVANCED_PROVIDERS, PROVIDERS } from '../config/providers'
 import { testProviderConnection } from '../services/aiClient'
@@ -7,6 +7,9 @@ import type { AppSettings, ProviderId, ThemeMode } from '../types/fish'
 interface SettingsModalProps {
   open: boolean
   settings: AppSettings
+  canNativeInstall: boolean
+  isInstalledPwa: boolean
+  onTriggerInstall: () => void
   onClose: () => void
   onChangeSettings: (next: AppSettings) => void
   onResetAllData: () => void
@@ -15,6 +18,9 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   settings,
+  canNativeInstall,
+  isInstalledPwa,
+  onTriggerInstall,
   onClose,
   onChangeSettings,
   onResetAllData,
@@ -78,6 +84,47 @@ export function SettingsModal({
         </div>
 
         <div className="modal-body">
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              background: 'var(--whale-soft)',
+              border: '1px solid var(--whale-border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Smartphone size={15} /> 安裝到手機主畫面（PWA）
+              </strong>
+              {isInstalledPwa && (
+                <span style={{ fontSize: 11.5, color: 'var(--success)', fontWeight: 700 }}>
+                  已安裝完成
+                </span>
+              )}
+            </div>
+            {!isInstalledPwa && canNativeInstall ? (
+              <button type="button" className="btn primary sm" onClick={onTriggerInstall}>
+                <Smartphone size={14} /> 一鍵安裝為手機 App
+              </button>
+            ) : !isInstalledPwa ? (
+              <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                <div>
+                  <strong>Android Chrome</strong>：點瀏覽器右上角「⋮」→「安裝應用程式」或「加到主畫面」
+                </div>
+                <div>
+                  <strong>iPhone Safari</strong>：點底部「分享」圖示 →「加入主畫面」→「新增」
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                你現在已經是用手機獨立 App 模式開啟大肥魚囉！
+              </div>
+            )}
+          </div>
+
           <div className="field-group">
             <span className="field-label">主力推薦（免費額度優先）</span>
             <button

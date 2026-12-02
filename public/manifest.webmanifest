@@ -1,8 +1,10 @@
 {
+  "id": "./",
   "name": "Aibo 大肥魚 — 專屬養成 AI",
   "short_name": "大肥魚 Aibo",
   "description": "手機優先的 Aibo 大肥魚養成 PWA：吃白飯養肥、偷看內心戲、從零認識我、人格實驗室與大肥魚朋友圈。",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F3F7FC",
@@ -10,13 +12,13 @@
   "lang": "zh-Hant",
   "icons": [
     {
-      "src": "./icons/aibo-icon.png",
+      "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icons/aibo-icon.png",
+      "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

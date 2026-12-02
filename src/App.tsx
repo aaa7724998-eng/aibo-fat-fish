@@ -1,5 +1,6 @@
 import {
   BookHeart,
+  Download,
   Fish,
   FlaskConical,
   Moon,
@@ -66,6 +67,16 @@ export default function App() {
   const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
   const [stageBubble, setStageBubble] = useState('')
   const [toast, setToast] = useState('')
+  const [installPrompt, setInstallPrompt] = useState<
+    (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
+  >(null)
+  const [isInstalledPwa, setIsInstalledPwa] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const nav = window.navigator as Navigator & { standalone?: boolean }
+    return (
+      window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
+    )
+  })
 
   const abortRef = useRef<AbortController | null>(null)
   const stateRef = useRef(state)
@@ -73,9 +84,41 @@ export default function App() {
     stateRef.current = state
   }, [state])
 
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault()
+      setInstallPrompt(
+        e as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+      )
+    }
+    const onAppInstalled = () => {
+      setInstallPrompt(null)
+      setIsInstalledPwa(true)
+    }
+    window.addEventListener('beforeinstallprompt', onBeforeInstall)
+    window.addEventListener('appinstalled', onAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+      window.removeEventListener('appinstalled', onAppInstalled)
+    }
+  }, [])
+
   const showToast = useCallback((text: string) => {
     setToast(text)
   }, [])
+
+  const handleTriggerInstall = useCallback(async () => {
+    if (!installPrompt) {
+      setSettingsOpen(true)
+      return
+    }
+    await installPrompt.prompt()
+    const choice = await installPrompt.userChoice
+    if (choice.outcome === 'accepted') {
+      setInstallPrompt(null)
+      showToast('📲 正在安裝 Aibo 大肥魚到手機主畫面！')
+    }
+  }, [installPrompt, showToast])
 
   useEffect(() => {
     if (!toast) return
@@ -575,6 +618,19 @@ export default function App() {
         </div>
 
         <div className="top-actions">
+          {!isInstalledPwa && installPrompt && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ color: 'var(--whale)', borderColor: 'var(--whale-border)' }}
+              onClick={() => void handleTriggerInstall()}
+              aria-label="安裝為手機 App"
+              title="一鍵安裝為手機 App"
+            >
+              <Download size={16} />
+            </button>
+          )}
+
           <button
             type="button"
             className="model-pill"
@@ -812,6 +868,9 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         settings={state.settings}
+        canNativeInstall={Boolean(installPrompt)}
+        isInstalledPwa={isInstalledPwa}
+        onTriggerInstall={() => void handleTriggerInstall()}
         onClose={() => setSettingsOpen(false)}
         onChangeSettings={(next) => setState((prev) => ({ ...prev, settings: next }))}
         onResetAllData={() => {
