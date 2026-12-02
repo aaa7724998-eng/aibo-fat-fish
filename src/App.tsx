@@ -1,0 +1,827 @@
+import {
+  BookHeart,
+  Fish,
+  FlaskConical,
+  Moon,
+  Settings,
+  Sparkles,
+  Sun,
+} from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ChatView } from './components/ChatView'
+import { FishStage } from './components/FishStage'
+import { MemoryView } from './components/MemoryView'
+import { MomentsView } from './components/MomentsView'
+import { PersonalityLabView } from './components/PersonalityLabView'
+import { SettingsModal } from './components/SettingsModal'
+import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
+import { generateSingleText, streamFishReply } from './services/aiClient'
+import {
+  decayVitals,
+  feedTokensAndUpdateVitals,
+  getPokeReaction,
+  getWeightStage,
+} from './services/fishEngine'
+import { runBackgroundMemoryExtractor } from './services/memoryExtractor'
+import { generateFishMoment, replyToMomentComment } from './services/momentsEngine'
+import { buildFishSystemPrompt } from './services/promptBuilder'
+import {
+  createInitialState,
+  exportMemoriesToMarkdown,
+  loadPersistedState,
+  parseImportedBackup,
+  savePersistedState,
+} from './services/storage'
+import type {
+  AppPersistedState,
+  ChatImage,
+  ChatMessage,
+  ExpressionId,
+  FeedbackRating,
+  MemoryCategory,
+  NavTab,
+  PersonalitySnapshot,
+} from './types/fish'
+import { uid } from './utils/id'
+import { parseInnerOs } from './utils/innerOs'
+import { estimateTokens } from './utils/tokens'
+
+function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export default function App() {
+  const [state, setState] = useState<AppPersistedState>(() => createInitialState())
+  const [hydrated, setHydrated] = useState(false)
+  const [activeTab, setActiveTab] = useState<NavTab>('chat')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [isStreaming, setIsStreaming] = useState(false)
+  const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
+  const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
+  const [stageBubble, setStageBubble] = useState('')
+  const [toast, setToast] = useState('')
+
+  const abortRef = useRef<AbortController | null>(null)
+  const stateRef = useRef(state)
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
+
+  const showToast = useCallback((text: string) => {
+    setToast(text)
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 2800)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  // Load persisted IndexedDB/localStorage state on boot
+  useEffect(() => {
+    let active = true
+    void loadPersistedState().then((loaded) => {
+      if (!active) return
+      setState({
+        ...loaded,
+        vitals: decayVitals(loaded.vitals),
+      })
+      setHydrated(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Debounced auto-save after hydration
+  useEffect(() => {
+    if (!hydrated) return
+    const timer = window.setTimeout(() => {
+      void savePersistedState(state)
+    }, 280)
+    return () => window.clearTimeout(timer)
+  }, [state, hydrated])
+
+  // Theme resolver
+  useEffect(() => {
+    const mode = state.settings.theme
+    const apply = () => {
+      const dark =
+        mode === 'dark' ||
+        (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    }
+    apply()
+    if (mode === 'system') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)')
+      mq.addEventListener('change', apply)
+      return () => mq.removeEventListener('change', apply)
+    }
+  }, [state.settings.theme])
+
+  const addMemoryItem = useCallback(
+    (content: string, category: MemoryCategory, source: 'auto' | 'tool' | 'manual') => {
+      const clean = content.trim()
+      if (!clean) return
+      setState((prev) => {
+        const dup = prev.memories.some(
+          (m) => m.content.includes(clean) || clean.includes(m.content)
+        )
+        if (dup) return prev
+        const now = Date.now()
+        return {
+          ...prev,
+          memories: [
+            {
+              id: uid('mem'),
+              content: clean,
+              category,
+              confidence: source === 'manual' ? 1 : 0.85,
+              source,
+              createdAt: now,
+              updatedAt: now,
+            },
+            ...prev.memories,
+          ],
+        }
+      })
+    },
+    []
+  )
+
+  const addNicknameItem = useCallback((nickname: string, reason: string, pin = false) => {
+    const clean = nickname.trim()
+    if (!clean) return
+    setState((prev) => {
+      const exists = prev.nicknames.some((n) => n.nickname === clean)
+      if (exists) return prev
+      const base = pin ? prev.nicknames.map((n) => ({ ...n, pinned: false })) : prev.nicknames
+      return {
+        ...prev,
+        nicknames: [
+          {
+            id: uid('nick'),
+            nickname: clean,
+            reason: reason.trim() || '靈機一動',
+            createdAt: Date.now(),
+            pinned: pin,
+          },
+          ...base,
+        ],
+      }
+    })
+  }, [])
+
+  const handlePoke = useCallback(() => {
+    const current = stateRef.current
+    const reaction = getPokeReaction(current.personality, current.vitals)
+    setStageBubble(reaction.text)
+    setState((prev) => ({
+      ...prev,
+      activeExpression: reaction.expression,
+      vitals: {
+        ...prev.vitals,
+        pokeCount: prev.vitals.pokeCount + 1,
+        lastActiveAt: Date.now(),
+      },
+    }))
+  }, [])
+
+  const handleFeedRice = useCallback(() => {
+    const current = stateRef.current
+    const prevStage = getWeightStage(current.vitals.weightKg)
+    const nextVitals = feedTokensAndUpdateVitals(current.vitals, 0, {
+      manualRiceBowls: 1,
+      userText: '吃白飯',
+    })
+    const nextStage = getWeightStage(nextVitals.weightKg)
+
+    setState((prev) => ({
+      ...prev,
+      activeExpression: '4OAO',
+      vitals: nextVitals,
+    }))
+
+    if (nextStage.level > prevStage.level) {
+      const msg = `唔喔！體型進化成「${nextStage.label}」（${nextVitals.weightKg.toFixed(1)} kg）了！才不是吃太多白飯！`
+      setStageBubble(msg)
+      showToast(`🐋 體型進化：${nextStage.label}！`)
+    } else {
+      setStageBubble(
+        `啊姆啊姆 🍚 才、才不是因為喜歡白飯才吃的！目前 ${nextVitals.weightKg.toFixed(1)} kg（絕不是胖！）`
+      )
+    }
+  }, [showToast])
+
+  const handleSend = useCallback(
+    async (text: string, images: ChatImage[]) => {
+      const snap = stateRef.current
+      const userMsg: ChatMessage = {
+        id: uid('msg'),
+        role: 'user',
+        content: text || '（傳了一張圖片給你看看）',
+        images: images.length > 0 ? images : undefined,
+        createdAt: Date.now(),
+      }
+      const assistantId = uid('msg')
+      const assistantPlaceholder: ChatMessage = {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+        innerOs: '',
+        createdAt: Date.now(),
+        isStreaming: true,
+      }
+
+      const historyForModel = [...snap.messages.slice(-20), userMsg]
+
+      setState((prev) => ({
+        ...prev,
+        messages: [...prev.messages, userMsg, assistantPlaceholder],
+      }))
+      setIsStreaming(true)
+
+      const controller = new AbortController()
+      abortRef.current = controller
+
+      let rawText = ''
+      let nativeReasoning = ''
+      let toolMemoriesAdded = 0
+      let toolNicknameAdded = ''
+
+      try {
+        await streamFishReply({
+          settings: snap.settings,
+          personality: snap.personality,
+          vitals: snap.vitals,
+          memories: snap.memories,
+          nicknames: snap.nicknames,
+          messages: historyForModel,
+          signal: controller.signal,
+          onReasoning: (delta) => {
+            nativeReasoning += delta
+            const parsed = parseInnerOs(rawText, nativeReasoning)
+            setState((prev) => ({
+              ...prev,
+              messages: prev.messages.map((m) =>
+                m.id === assistantId
+                  ? { ...m, innerOs: parsed.innerOs, content: parsed.spoken }
+                  : m
+              ),
+            }))
+          },
+          onChunk: (delta) => {
+            rawText += delta
+            const parsed = parseInnerOs(rawText, nativeReasoning)
+            setState((prev) => ({
+              ...prev,
+              messages: prev.messages.map((m) =>
+                m.id === assistantId
+                  ? { ...m, innerOs: parsed.innerOs, content: parsed.spoken }
+                  : m
+              ),
+            }))
+          },
+          tools: {
+            onRemember: ({ content, category }) => {
+              toolMemoriesAdded++
+              addMemoryItem(content, category, 'tool')
+            },
+            onNickname: ({ nickname, reason }) => {
+              toolNicknameAdded = nickname
+              addNicknameItem(nickname, reason)
+            },
+            onExpression: (expr) => {
+              setState((prev) => ({ ...prev, activeExpression: expr }))
+            },
+          },
+        })
+
+        const finalParsed = parseInnerOs(rawText, nativeReasoning)
+        const tokensUsed =
+          estimateTokens(userMsg.content) +
+          estimateTokens(finalParsed.spoken) +
+          estimateTokens(finalParsed.innerOs) +
+          (images.length > 0 ? 260 : 0)
+
+        setState((prev) => {
+          const prevStage = getWeightStage(prev.vitals.weightKg)
+          const nextVitals = feedTokensAndUpdateVitals(prev.vitals, tokensUsed, {
+            userText: userMsg.content,
+            countTurn: true,
+          })
+          const nextStage = getWeightStage(nextVitals.weightKg)
+          if (nextStage.level > prevStage.level) {
+            showToast(`🐋 吃白飯進化成「${nextStage.label}」啦！`)
+          }
+          return {
+            ...prev,
+            vitals: nextVitals,
+            messages: prev.messages.map((m) =>
+              m.id === assistantId
+                ? {
+                    ...m,
+                    content: finalParsed.spoken || rawText.trim(),
+                    innerOs: finalParsed.innerOs || undefined,
+                    tokensUsed,
+                    isStreaming: false,
+                  }
+                : m
+            ),
+          }
+        })
+
+        if (toolNicknameAdded) {
+          showToast(`🏷️ 她偷幫你取了新外號「${toolNicknameAdded}」`)
+        } else if (toolMemoriesAdded > 0) {
+          showToast(`📓 小本本悄悄新增了 ${toolMemoriesAdded} 條記憶`)
+        }
+
+        // Quiet zero-latency background memory extraction
+        const latest = stateRef.current
+        void runBackgroundMemoryExtractor({
+          settings: latest.settings,
+          personality: latest.personality,
+          vitals: latest.vitals,
+          userMessage: userMsg.content,
+          assistantMessage: finalParsed.spoken || rawText,
+          existingMemories: latest.memories,
+          nicknames: latest.nicknames,
+        }).then((res) => {
+          for (const item of res.newMemories) {
+            addMemoryItem(item.content, item.category, 'auto')
+          }
+          if (res.newNickname) {
+            addNicknameItem(res.newNickname.nickname, res.newNickname.reason)
+            showToast(`🏷️ 她偷幫你取了新外號「${res.newNickname.nickname}」`)
+          } else if (res.newMemories.length > 0 && toolMemoriesAdded === 0) {
+            showToast(`📓 她悄悄記住了你 ${res.newMemories.length} 件事`)
+          }
+        })
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          setState((prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) =>
+              m.id === assistantId ? { ...m, isStreaming: false } : m
+            ),
+          }))
+        } else {
+          const msg = err instanceof Error ? err.message : '發生未知錯誤'
+          setState((prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) =>
+              m.id === assistantId
+                ? { ...m, content: msg, isError: true, isStreaming: false }
+                : m
+            ),
+          }))
+        }
+      } finally {
+        abortRef.current = null
+        setIsStreaming(false)
+      }
+    },
+    [addMemoryItem, addNicknameItem, showToast]
+  )
+
+  const handleStop = useCallback(() => {
+    abortRef.current?.abort()
+  }, [])
+
+  const handleFeedback = useCallback(
+    (messageId: string, rating: FeedbackRating, tag?: string) => {
+      setState((prev) => ({
+        ...prev,
+        messages: prev.messages.map((m) =>
+          m.id === messageId
+            ? { ...m, feedback: { rating, tag, at: Date.now() } }
+            : m
+        ),
+      }))
+      showToast(rating === 'up' ? '已標記：這組人格對味 👍' : '已標記：待去人格實驗室微調 🧪')
+    },
+    [showToast]
+  )
+
+  const handleGenerateMoment = useCallback(async () => {
+    if (isGeneratingMoment) return
+    setIsGeneratingMoment(true)
+    try {
+      const snap = stateRef.current
+      const post = await generateFishMoment({
+        settings: snap.settings,
+        personality: snap.personality,
+        vitals: snap.vitals,
+        memories: snap.memories,
+        nicknames: snap.nicknames,
+        recentMessages: snap.messages,
+      })
+      setState((prev) => ({
+        ...prev,
+        activeExpression: post.expression,
+        moments: [post, ...prev.moments],
+      }))
+      showToast(`📱 ${snap.personality.fishName} 發了一條新朋友圈！`)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '動態生成失敗')
+    } finally {
+      setIsGeneratingMoment(false)
+    }
+  }, [isGeneratingMoment, showToast])
+
+  const handleMomentComment = useCallback(
+    async (postId: string, text: string) => {
+      const snap = stateRef.current
+      const post = snap.moments.find((p) => p.id === postId)
+      if (!post) return
+
+      const userComment = {
+        id: uid('cmt'),
+        author: 'user' as const,
+        authorName: snap.personality.userCallsign.trim() || '我',
+        text,
+        createdAt: Date.now(),
+      }
+
+      setState((prev) => ({
+        ...prev,
+        moments: prev.moments.map((p) =>
+          p.id === postId ? { ...p, comments: [...p.comments, userComment] } : p
+        ),
+      }))
+
+      setReplyingPostId(postId)
+      try {
+        const reply = await replyToMomentComment({
+          settings: snap.settings,
+          personality: snap.personality,
+          vitals: snap.vitals,
+          memories: snap.memories,
+          nicknames: snap.nicknames,
+          post,
+          userComment: text,
+        })
+
+        const fishComment = {
+          id: uid('cmt'),
+          author: 'fish' as const,
+          authorName: snap.personality.fishName,
+          text: reply,
+          createdAt: Date.now(),
+        }
+        setState((prev) => ({
+          ...prev,
+          moments: prev.moments.map((p) =>
+            p.id === postId ? { ...p, comments: [...p.comments, fishComment] } : p
+          ),
+        }))
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '大肥魚回留言失敗')
+      } finally {
+        setReplyingPostId(null)
+      }
+    },
+    [showToast]
+  )
+
+  const handleAuditionPrompt = useCallback(async (testInput: string): Promise<string> => {
+    const snap = stateRef.current
+    const systemPrompt = buildFishSystemPrompt({
+      personality: snap.personality,
+      vitals: snap.vitals,
+      memories: snap.memories,
+      nicknames: snap.nicknames,
+      allowTools: false,
+    })
+    return generateSingleText({
+      settings: snap.settings,
+      personality: snap.personality,
+      vitals: snap.vitals,
+      memories: snap.memories,
+      nicknames: snap.nicknames,
+      systemPrompt,
+      userPrompt: testInput,
+    })
+  }, [])
+
+  const handleSaveSnapshot = useCallback(
+    (name: string, note: string) => {
+      setState((prev) => {
+        const snap: PersonalitySnapshot = {
+          id: uid('snap'),
+          name,
+          note,
+          createdAt: Date.now(),
+          config: structuredClone(prev.personality),
+          goodCount: 0,
+          badCount: 0,
+        }
+        return {
+          ...prev,
+          snapshots: [snap, ...prev.snapshots],
+        }
+      })
+      showToast(`🧪 已儲存人格快照「${name}」`)
+    },
+    [showToast]
+  )
+
+  const handleRestoreSnapshot = useCallback(
+    (snap: PersonalitySnapshot) => {
+      setState((prev) => ({
+        ...prev,
+        personality: structuredClone(snap.config),
+      }))
+      showToast(`已切回快照「${snap.name}」`)
+    },
+    [showToast]
+  )
+
+  const activeProviderMeta = PROVIDERS[state.settings.activeProvider]
+  const activeModel = getActiveModelId(state.settings)
+  const connected = hasActiveApiKey(state.settings)
+  const isDark =
+    state.settings.theme === 'dark' ||
+    (state.settings.theme === 'system' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+  return (
+    <div className="app-shell">
+      {toast && (
+        <div className="toast-banner" role="status">
+          {toast}
+        </div>
+      )}
+
+      <header className="top-bar">
+        <div className="brand-group">
+          <img src="./icons/aibo-icon.png" alt={state.personality.fishName} className="brand-avatar" />
+          <div className="brand-meta">
+            <h1 className="brand-title">{state.personality.fishName}</h1>
+            <div className="brand-sub">
+              <span>{state.vitals.weightKg.toFixed(1)} kg</span>
+              <span>·</span>
+              <span>🍚 {state.vitals.riceBowlsToday.toFixed(1)} 碗</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="top-actions">
+          <button
+            type="button"
+            className="model-pill"
+            onClick={() => setSettingsOpen(true)}
+            title={`目前模型：${activeProviderMeta.shortName} / ${activeModel}`}
+          >
+            <span className={`status-dot ${connected ? 'connected' : ''}`} />
+            <span>{connected ? activeModel.replace('gemini-', 'G-') : '體驗模式'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() =>
+              setState((prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  theme: isDark ? 'light' : 'dark',
+                },
+              }))
+            }
+            aria-label="切換深淺主題"
+            title="切換深淺主題"
+          >
+            {isDark ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="開啟設定"
+            title="API 與設定"
+          >
+            <Settings size={16} />
+          </button>
+        </div>
+      </header>
+
+      <main className="main-body">
+        {activeTab === 'chat' && (
+          <div className="chat-workspace">
+            <FishStage
+              fishName={state.personality.fishName}
+              live2dEnabled={state.settings.live2dEnabled}
+              activeExpression={state.activeExpression}
+              vitals={state.vitals}
+              bubbleText={stageBubble}
+              isSpeaking={isStreaming}
+              onClearBubble={() => setStageBubble('')}
+              onSelectExpression={(expr: ExpressionId) =>
+                setState((prev) => ({ ...prev, activeExpression: expr }))
+              }
+              onToggleLive2d={() =>
+                setState((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, live2dEnabled: !prev.settings.live2dEnabled },
+                }))
+              }
+              onPoke={handlePoke}
+              onFeedRice={handleFeedRice}
+            />
+
+            <ChatView
+              fishName={state.personality.fishName}
+              messages={state.messages}
+              isStreaming={isStreaming}
+              hasApiKey={connected}
+              memoryCount={state.memories.length}
+              showInnerOsByDefault={state.settings.showInnerOsByDefault}
+              onSend={(t, imgs) => void handleSend(t, imgs)}
+              onStop={handleStop}
+              onFeedback={handleFeedback}
+              onClearChat={() => {
+                if (window.confirm('確定清空目前聊天紀錄嗎？（小本本記憶與體重會保留）')) {
+                  setState((prev) => ({ ...prev, messages: [] }))
+                }
+              }}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          </div>
+        )}
+
+        {activeTab === 'moments' && (
+          <MomentsView
+            fishName={state.personality.fishName}
+            vitals={state.vitals}
+            moments={state.moments}
+            isGenerating={isGeneratingMoment}
+            replyingPostId={replyingPostId}
+            onGenerateMoment={() => void handleGenerateMoment()}
+            onToggleLike={(postId) =>
+              setState((prev) => ({
+                ...prev,
+                moments: prev.moments.map((p) =>
+                  p.id === postId ? { ...p, liked: !p.liked } : p
+                ),
+              }))
+            }
+            onComment={(postId, text) => void handleMomentComment(postId, text)}
+            onDeletePost={(postId) =>
+              setState((prev) => ({
+                ...prev,
+                moments: prev.moments.filter((p) => p.id !== postId),
+              }))
+            }
+          />
+        )}
+
+        {activeTab === 'memory' && (
+          <MemoryView
+            fishName={state.personality.fishName}
+            vitals={state.vitals}
+            memories={state.memories}
+            nicknames={state.nicknames}
+            onAddMemory={(content, cat) => {
+              addMemoryItem(content, cat, 'manual')
+              showToast('📓 已寫入小本本')
+            }}
+            onDeleteMemory={(id) =>
+              setState((prev) => ({
+                ...prev,
+                memories: prev.memories.filter((m) => m.id !== id),
+              }))
+            }
+            onPinNickname={(id) =>
+              setState((prev) => ({
+                ...prev,
+                nicknames: prev.nicknames.map((n) => ({
+                  ...n,
+                  pinned: n.id === id ? !n.pinned : false,
+                })),
+              }))
+            }
+            onDeleteNickname={(id) =>
+              setState((prev) => ({
+                ...prev,
+                nicknames: prev.nicknames.filter((n) => n.id !== id),
+              }))
+            }
+            onAddNickname={(nick, reason) => {
+              addNicknameItem(nick, reason, true)
+              showToast(`🏷️ 已設定外號「${nick}」`)
+            }}
+            onExportMarkdown={() => {
+              const md = exportMemoriesToMarkdown(
+                state.personality.fishName,
+                state.memories,
+                state.nicknames.map((n) => n.nickname)
+              )
+              downloadTextFile('MEMORY.md', md, 'text/markdown;charset=utf-8')
+              showToast('已匯出 MEMORY.md')
+            }}
+            onExportJson={() => {
+              downloadTextFile(
+                `aibo-fat-fish-backup-${new Date().toISOString().slice(0, 10)}.json`,
+                JSON.stringify(state, null, 2),
+                'application/json;charset=utf-8'
+              )
+              showToast('已匯出完整備份 JSON')
+            }}
+            onImportJson={(raw) => {
+              try {
+                const imported = parseImportedBackup(raw)
+                setState(imported)
+                showToast('✅ 已還原備份資料！')
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : '匯入失敗')
+              }
+            }}
+          />
+        )}
+
+        {activeTab === 'lab' && (
+          <PersonalityLabView
+            personality={state.personality}
+            snapshots={state.snapshots}
+            onChangePersonality={(next) =>
+              setState((prev) => ({ ...prev, personality: next }))
+            }
+            onSaveSnapshot={handleSaveSnapshot}
+            onRestoreSnapshot={handleRestoreSnapshot}
+            onDeleteSnapshot={(id) =>
+              setState((prev) => ({
+                ...prev,
+                snapshots: prev.snapshots.filter((s) => s.id !== id),
+              }))
+            }
+            onAuditionPrompt={handleAuditionPrompt}
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="主要導覽">
+        <button
+          type="button"
+          className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
+          onClick={() => setActiveTab('chat')}
+        >
+          <Fish size={19} />
+          <span>養魚互動</span>
+        </button>
+
+        <button
+          type="button"
+          className={`nav-item ${activeTab === 'moments' ? 'active' : ''}`}
+          onClick={() => setActiveTab('moments')}
+        >
+          <Sparkles size={19} />
+          <span>朋友圈</span>
+          {state.moments.length > 0 && <span className="nav-badge">{state.moments.length}</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`nav-item ${activeTab === 'memory' ? 'active' : ''}`}
+          onClick={() => setActiveTab('memory')}
+        >
+          <BookHeart size={19} />
+          <span>認識我</span>
+          {state.memories.length > 0 && <span className="nav-badge">{state.memories.length}</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`nav-item ${activeTab === 'lab' ? 'active' : ''}`}
+          onClick={() => setActiveTab('lab')}
+        >
+          <FlaskConical size={19} />
+          <span>人格實驗</span>
+        </button>
+      </nav>
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={state.settings}
+        onClose={() => setSettingsOpen(false)}
+        onChangeSettings={(next) => setState((prev) => ({ ...prev, settings: next }))}
+        onResetAllData={() => {
+          const fresh = createInitialState()
+          // Preserve user's API keys so they don't have to re-paste them after reset
+          fresh.settings = structuredClone(stateRef.current.settings)
+          setState(fresh)
+          showToast('已重置為初始狀態，重新從零認識你！')
+        }}
+      />
+    </div>
+  )
+}

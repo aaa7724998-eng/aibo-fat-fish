@@ -1,0 +1,310 @@
+import { Download, Pin, Plus, Trash2, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { getRelationshipStage, getWeightStage } from '../services/fishEngine'
+import type { FishVitals, MemoryCategory, MemoryItem, NicknameRecord } from '../types/fish'
+import { formatRelativeTime } from '../utils/tokens'
+
+interface MemoryViewProps {
+  fishName: string
+  vitals: FishVitals
+  memories: MemoryItem[]
+  nicknames: NicknameRecord[]
+  onAddMemory: (content: string, category: MemoryCategory) => void
+  onDeleteMemory: (id: string) => void
+  onPinNickname: (id: string) => void
+  onDeleteNickname: (id: string) => void
+  onAddNickname: (nickname: string, reason: string) => void
+  onExportMarkdown: () => void
+  onExportJson: () => void
+  onImportJson: (raw: string) => void
+}
+
+const CATEGORY_LABELS: Record<MemoryCategory, string> = {
+  identity: '基本認識',
+  preference: '喜好口味',
+  habit: '生活習慣',
+  goal: '目標計畫',
+  event: '最近的事',
+  dislike: '雷點地雷',
+}
+
+export function MemoryView({
+  fishName,
+  vitals,
+  memories,
+  nicknames,
+  onAddMemory,
+  onDeleteMemory,
+  onPinNickname,
+  onDeleteNickname,
+  onAddNickname,
+  onExportMarkdown,
+  onExportJson,
+  onImportJson,
+}: MemoryViewProps) {
+  const [newMemText, setNewMemText] = useState('')
+  const [newMemCat, setNewMemCat] = useState<MemoryCategory>('preference')
+  const [filterCat, setFilterCat] = useState<MemoryCategory | 'all'>('all')
+  const [newNick, setNewNick] = useState('')
+  const [mountNow] = useState(() => Date.now())
+  const importRef = useRef<HTMLInputElement>(null)
+
+  const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt)
+  const weightStage = getWeightStage(vitals.weightKg)
+  const daysTogether = Math.max(1, Math.floor((mountNow - vitals.firstMetAt) / 86_400_000) + 1)
+
+  const filteredMemories =
+    filterCat === 'all' ? memories : memories.filter((m) => m.category === filterCat)
+
+  const handleAddMemory = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newMemText.trim()) return
+    onAddMemory(newMemText.trim(), newMemCat)
+    setNewMemText('')
+  }
+
+  const handleAddNick = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newNick.trim()) return
+    onAddNickname(newNick.trim(), '你親手教她叫的外號')
+    setNewNick('')
+  }
+
+  return (
+    <div className="page-scroll">
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">🤝 關係進度：Lv.{rel.level} {rel.label}</h2>
+          <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--whale)' }}>
+            相識第 {daysTogether} 天
+          </span>
+        </div>
+        <p className="card-desc">{rel.hint}</p>
+        <div className="progress-track" style={{ marginBottom: 12 }}>
+          <div className="progress-fill" style={{ width: `${rel.progressPct}%` }} />
+        </div>
+
+        <div className="moment-stat-card">
+          <div className="moment-stat-cell">
+            <span className="moment-stat-label">累計記憶</span>
+            <span className="moment-stat-value">{memories.length} 條</span>
+          </div>
+          <div className="moment-stat-cell">
+            <span className="moment-stat-label">累計白飯</span>
+            <span className="moment-stat-value" style={{ color: 'var(--rice)' }}>
+              🍚 {vitals.riceBowlsTotal.toFixed(1)} 碗
+            </span>
+          </div>
+          <div className="moment-stat-cell">
+            <span className="moment-stat-label">目前體型</span>
+            <span className="moment-stat-value" style={{ fontSize: 12 }}>
+              {weightStage.label}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">🏷️ 她幫你取的秘密外號</h2>
+        </div>
+        <p className="card-desc">
+          聊天時 {fishName} 會偶爾靈機一動幫你取外號；點一下圖釘就能指定她優先用哪個稱呼叫你。
+        </p>
+
+        {nicknames.length === 0 ? (
+          <div style={{ fontSize: 13, color: 'var(--ink-muted)', marginBottom: 10 }}>
+            還沒被她取過外號，多跟她聊聊看她會叫你什麼奇怪名字～
+          </div>
+        ) : (
+          <div className="chip-row" style={{ marginBottom: 12 }}>
+            {nicknames.map((n) => (
+              <div key={n.id} className={`nick-chip ${n.pinned ? 'pinned' : ''}`}>
+                <button
+                  type="button"
+                  onClick={() => onPinNickname(n.id)}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    padding: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                  title={`理由：${n.reason}（點擊設為常用稱呼）`}
+                >
+                  <Pin size={12} />
+                  <span>{n.nickname}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteNickname(n.id)}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    padding: 0,
+                    color: 'var(--ink-muted)',
+                    display: 'inline-flex',
+                  }}
+                  aria-label="刪除外號"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form className="comment-form" onSubmit={handleAddNick}>
+          <input
+            className="input-field"
+            placeholder="手動新增一個你想被叫的外號…"
+            value={newNick}
+            onChange={(e) => setNewNick(e.target.value)}
+            maxLength={12}
+          />
+          <button type="submit" className="btn sm" disabled={!newNick.trim()}>
+            <Plus size={14} /> 加入
+          </button>
+        </form>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">📓 魚片觀察小本本（從零累積）</h2>
+          <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+            {filteredMemories.length} / {memories.length}
+          </span>
+        </div>
+        <p className="card-desc">
+          每輪聊天後，大肥魚會在背景悄悄把你透露的喜好、習慣與故事寫進這裡，也會直接影響下次對話！
+        </p>
+
+        <div className="chip-row" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className={`expr-pill ${filterCat === 'all' ? 'active' : ''}`}
+            onClick={() => setFilterCat('all')}
+          >
+            全部
+          </button>
+          {(Object.keys(CATEGORY_LABELS) as MemoryCategory[]).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`expr-pill ${filterCat === cat ? 'active' : ''}`}
+              onClick={() => setFilterCat(cat)}
+            >
+              {CATEGORY_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+
+        <form
+          onSubmit={handleAddMemory}
+          style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}
+        >
+          <div style={{ display: 'flex', gap: 6 }}>
+            <select
+              className="select-field"
+              style={{ width: 118, flexShrink: 0 }}
+              value={newMemCat}
+              onChange={(e) => setNewMemCat(e.target.value as MemoryCategory)}
+            >
+              {(Object.keys(CATEGORY_LABELS) as MemoryCategory[]).map((cat) => (
+                <option key={cat} value={cat}>
+                  {CATEGORY_LABELS[cat]}
+                </option>
+              ))}
+            </select>
+            <input
+              className="input-field"
+              placeholder="也可以手動教她記住一件事…"
+              value={newMemText}
+              onChange={(e) => setNewMemText(e.target.value)}
+            />
+            <button type="submit" className="btn primary sm" disabled={!newMemText.trim()}>
+              <Plus size={14} />
+            </button>
+          </div>
+        </form>
+
+        {filteredMemories.length === 0 ? (
+          <div
+            style={{
+              padding: '18px 12px',
+              textAlign: 'center',
+              color: 'var(--ink-muted)',
+              fontSize: 13.5,
+              background: 'var(--bg-subtle)',
+              borderRadius: 12,
+            }}
+          >
+            目前還是空白的一頁 ✨ 回去「互動」跟她隨便聊幾句，看她怎麼從零開始記住你！
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredMemories.map((m) => (
+              <div key={m.id} className="memory-item">
+                <div>
+                  <span className="memory-cat-tag">{CATEGORY_LABELS[m.category]}</span>
+                  <div style={{ fontSize: 13.5 }}>{m.content}</div>
+                  <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 3 }}>
+                    {m.source === 'manual' ? '手動寫入' : '聊天悄悄記下'} ·{' '}
+                    {formatRelativeTime(m.createdAt)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 28, height: 28, flexShrink: 0 }}
+                  onClick={() => onDeleteMemory(m.id)}
+                  aria-label="刪除記憶"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">💾 匯出與跨裝置備份</h2>
+        </div>
+        <p className="card-desc">
+          純前端本機隱私儲存。換手機或想保存養成進度時，可一鍵匯出完整 JSON 或 Obsidian{' '}
+          <code>MEMORY.md</code>。
+        </p>
+        <div className="chip-row">
+          <button type="button" className="btn sm" onClick={onExportMarkdown}>
+            <Download size={14} /> 匯出 MEMORY.md
+          </button>
+          <button type="button" className="btn sm" onClick={onExportJson}>
+            <Download size={14} /> 完整備份 JSON
+          </button>
+          <button type="button" className="btn sm" onClick={() => importRef.current?.click()}>
+            <Upload size={14} /> 匯入還原 JSON
+          </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (!f) return
+              const reader = new FileReader()
+              reader.onload = () => {
+                if (typeof reader.result === 'string') onImportJson(reader.result)
+              }
+              reader.readAsText(f)
+              e.target.value = ''
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  )
+}

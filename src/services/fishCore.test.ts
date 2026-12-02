@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_PERSONALITY } from '../config/presets'
+import { parseInnerOs } from '../utils/innerOs'
+import { estimateTokens } from '../utils/tokens'
+import {
+  createInitialVitals,
+  decayVitals,
+  feedTokensAndUpdateVitals,
+  getRelationshipStage,
+  getWeightStage,
+} from './fishEngine'
+import { buildFishSystemPrompt } from './promptBuilder'
+import { exportMemoriesToMarkdown } from './storage'
+
+describe('fishEngine', () => {
+  it('starts slim and gains weight & rice bowls as tokens are consumed', () => {
+    const start = createInitialVitals(1_700_000_000_000)
+    expect(start.weightKg).toBe(38.0)
+    expect(getWeightStage(start.weightKg).label).toBe('苗條小魚苗')
+
+    const fed = feedTokensAndUpdateVitals(start, 2000, {
+      manualRiceBowls: 2,
+      countTurn: true,
+      now: 1_700_000_010_000,
+    })
+
+    expect(fed.totalTokensFed).toBe(2000)
+    expect(fed.riceBowlsTotal).toBe(7)
+    expect(fed.weightKg).toBeGreaterThan(start.weightKg)
+    expect(fed.totalTurns).toBe(1)
+  })
+
+  it('decays fullness over idle hours', () => {
+    const start = createInitialVitals(1_700_000_000_000)
+    const later = decayVitals(start, 1_700_000_000_000 + 4 * 3_600_000)
+    expect(later.fullness).toBeLessThan(start.fullness)
+  })
+
+  it('starts relationship at Lv.1 with zero memories and levels up cleanly', () => {
+    const now = Date.now()
+    expect(getRelationshipStage(0, 0, now).level).toBe(1)
+    expect(getRelationshipStage(12, 20, now - 5 * 86_400_000).level).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('parseInnerOs', () => {
+  it('extracts [OS]...[/OS] and spoken reply cleanly', () => {
+    const res = parseInnerOs('[OS] 才不會承認我想吃白飯 [/OS]\n哼，這點小事交給本鯨！')
+    expect(res.innerOs).toBe('才不會承認我想吃白飯')
+    expect(res.spoken).toBe('哼，這點小事交給本鯨！')
+    expect(res.hasOpenOs).toBe(false)
+  })
+
+  it('handles partial streaming [OS] without leaking raw tags', () => {
+    const res = parseInnerOs('[OS] 正在偷偷吐槽中')
+    expect(res.innerOs).toBe('正在偷偷吐槽中')
+    expect(res.spoken).toBe('')
+    expect(res.hasOpenOs).toBe(true)
+  })
+
+  it('merges native DeepSeek reasoning_content with [OS]', () => {
+    const res = parseInnerOs('[OS] 好想摸魚 [/OS]\n好啦幫你看看', '先分析一下使用者意圖')
+    expect(res.innerOs).toContain('先分析一下使用者意圖')
+    expect(res.innerOs).toContain('好想摸魚')
+    expect(res.spoken).toBe('好啦幫你看看')
+  })
+})
+
+describe('promptBuilder & storage', () => {
+  it('instructs the model to start from zero when memories are empty', () => {
+    const prompt = buildFishSystemPrompt({
+      personality: DEFAULT_PERSONALITY,
+      vitals: createInitialVitals(),
+      memories: [],
+      nicknames: [],
+    })
+    expect(prompt).toContain('目前完全空白')
+    expect(prompt).toContain('[OS]')
+    expect(estimateTokens(prompt)).toBeGreaterThan(100)
+  })
+
+  it('exports memories cleanly to MEMORY.md format', () => {
+    const md = exportMemoriesToMarkdown(
+      'Aibo 大肥魚',
+      [
+        {
+          id: 'm1',
+          content: '喜歡半夜寫程式',
+          category: 'habit',
+          confidence: 1,
+          source: 'auto',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ],
+      ['熬夜魚片']
+    )
+    expect(md).toContain('# Aibo 大肥魚 的魚片觀察小本本')
+    expect(md).toContain('熬夜魚片')
+    expect(md).toContain('喜歡半夜寫程式')
+  })
+})

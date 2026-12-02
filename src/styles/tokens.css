@@ -1,0 +1,112 @@
+:root {
+  /* Coastal Deep-Sea Ceramic Light Palette */
+  --bg-canvas: #f2f6fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #e9f0f9;
+  --bg-stage-top: #dcebfb;
+  --bg-stage-bottom: #f4f8fd;
+  --bg-os: #eef4fc;
+
+  --ink-primary: #132236;
+  --ink-secondary: #4c617a;
+  --ink-muted: #788ea7;
+
+  --whale: #1b6bd4;
+  --whale-strong: #1354ac;
+  --whale-soft: rgba(27, 107, 212, 0.11);
+  --whale-border: rgba(27, 107, 212, 0.24);
+
+  --rice: #d67e1c;
+  --rice-soft: rgba(214, 126, 28, 0.13);
+
+  --danger: #d1434b;
+  --danger-soft: rgba(209, 67, 75, 0.11);
+  --success: #1d8a5b;
+  --success-soft: rgba(29, 138, 91, 0.12);
+
+  --border-subtle: rgba(19, 34, 54, 0.09);
+  --border-strong: rgba(19, 34, 54, 0.16);
+
+  --shadow-sm: 0 2px 8px rgba(19, 34, 54, 0.05);
+  --shadow-md: 0 8px 24px rgba(19, 34, 54, 0.08);
+  --shadow-sheet: 0 -10px 34px rgba(19, 34, 54, 0.14);
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+[data-theme='dark'] {
+  --bg-canvas: #0b1420;
+  --bg-surface: #121f30;
+  --bg-subtle: #192a40;
+  --bg-stage-top: #10243d;
+  --bg-stage-bottom: #0d1827;
+  --bg-os: #16263b;
+
+  --ink-primary: #eaf2fb;
+  --ink-secondary: #a8bdd4;
+  --ink-muted: #7087a1;
+
+  --whale: #4f9cff;
+  --whale-strong: #73b1ff;
+  --whale-soft: rgba(79, 156, 255, 0.15);
+  --whale-border: rgba(79, 156, 255, 0.3);
+
+  --rice: #f0a449;
+  --rice-soft: rgba(240, 164, 73, 0.16);
+
+  --danger: #f0656d;
+  --danger-soft: rgba(240, 101, 109, 0.16);
+  --success: #38c084;
+  --success-soft: rgba(56, 192, 132, 0.16);
+
+  --border-subtle: rgba(234, 242, 251, 0.09);
+  --border-strong: rgba(234, 242, 251, 0.18);
+
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.35);
+  --shadow-sheet: 0 -12px 36px rgba(0, 0, 0, 0.5);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}

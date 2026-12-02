@@ -1,0 +1,195 @@
+import { DEFAULT_PERSONALITY } from '../config/presets'
+import { DEFAULT_SETTINGS } from '../config/providers'
+import type { AppPersistedState, MemoryItem } from '../types/fish'
+import { createInitialVitals } from './fishEngine'
+
+const DB_NAME = 'aibo_fat_fish_db'
+const STORE_NAME = 'state'
+const STATE_KEY = 'main_v1'
+const FALLBACK_LS_KEY = 'aibo_fat_fish_state_v1'
+const CURRENT_VERSION = 1
+
+export function createInitialState(): AppPersistedState {
+  return {
+    version: CURRENT_VERSION,
+    settings: structuredClone(DEFAULT_SETTINGS),
+    personality: structuredClone(DEFAULT_PERSONALITY),
+    snapshots: [],
+    vitals: createInitialVitals(),
+    memories: [],
+    nicknames: [],
+    messages: [],
+    moments: [],
+    activeExpression: 'default',
+  }
+}
+
+function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): AppPersistedState {
+  const base = createInitialState()
+  if (!raw || typeof raw !== 'object') return base
+
+  return {
+    version: CURRENT_VERSION,
+    settings: {
+      ...base.settings,
+      ...(raw.settings ?? {}),
+      providers: {
+        gemini: { ...base.settings.providers.gemini, ...(raw.settings?.providers?.gemini ?? {}) },
+        deepseek: { ...base.settings.providers.deepseek, ...(raw.settings?.providers?.deepseek ?? {}) },
+        openai: { ...base.settings.providers.openai, ...(raw.settings?.providers?.openai ?? {}) },
+        claude: { ...base.settings.providers.claude, ...(raw.settings?.providers?.claude ?? {}) },
+      },
+    },
+    personality: {
+      ...base.personality,
+      ...(raw.personality ?? {}),
+      traits: {
+        ...base.personality.traits,
+        ...(raw.personality?.traits ?? {}),
+      },
+    },
+    snapshots: Array.isArray(raw.snapshots) ? raw.snapshots : [],
+    vitals: {
+      ...base.vitals,
+      ...(raw.vitals ?? {}),
+    },
+    memories: Array.isArray(raw.memories) ? raw.memories : [],
+    nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
+    messages: Array.isArray(raw.messages) ? raw.messages : [],
+    moments: Array.isArray(raw.moments) ? raw.moments : [],
+    activeExpression: raw.activeExpression ?? 'default',
+  }
+}
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME)
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => resolve(null)
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
+export async function loadPersistedState(): Promise<AppPersistedState> {
+  const db = await openDb()
+  if (db) {
+    const idbData = await new Promise<Partial<AppPersistedState> | null>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readonly')
+        const store = tx.objectStore(STORE_NAME)
+        const getReq = store.get(STATE_KEY)
+        getReq.onsuccess = () => resolve((getReq.result as Partial<AppPersistedState>) ?? null)
+        getReq.onerror = () => resolve(null)
+      } catch {
+        resolve(null)
+      }
+    })
+    if (idbData) return mergeWithDefaults(idbData)
+  }
+
+  try {
+    const raw = localStorage.getItem(FALLBACK_LS_KEY)
+    if (raw) {
+      return mergeWithDefaults(JSON.parse(raw) as Partial<AppPersistedState>)
+    }
+  } catch {
+    // ignore corrupted localStorage
+  }
+
+  return createInitialState()
+}
+
+export async function savePersistedState(state: AppPersistedState): Promise<void> {
+  // Strip transient streaming flags before saving
+  const clean: AppPersistedState = {
+    ...state,
+    messages: state.messages.slice(-160).map((m) => ({ ...m, isStreaming: false })),
+  }
+
+  const db = await openDb()
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).put(clean, STATE_KEY)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
+  }
+
+  try {
+    // Lightweight fallback copy (strip large image base64 if needed)
+    const lite: AppPersistedState = {
+      ...clean,
+      messages: clean.messages.slice(-60).map((m) => ({
+        ...m,
+        images: undefined,
+      })),
+    }
+    localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(lite))
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function exportMemoriesToMarkdown(
+  fishName: string,
+  memories: MemoryItem[],
+  nicknames: string[]
+): string {
+  const grouped: Record<string, MemoryItem[]> = {}
+  for (const m of memories) {
+    if (!grouped[m.category]) grouped[m.category] = []
+    grouped[m.category].push(m)
+  }
+
+  const categoryTitles: Record<string, string> = {
+    identity: '基本認識',
+    preference: '喜好與口味',
+    habit: '日常習慣',
+    goal: '目標與計畫',
+    event: '近期發生的事',
+    dislike: '地雷與不喜歡',
+  }
+
+  const lines: string[] = [
+    `# ${fishName} 的魚片觀察小本本 (MEMORY.md)`,
+    '',
+    `> 匯出時間：${new Date().toLocaleString('zh-TW')}`,
+    `> 秘密外號清單：${nicknames.length > 0 ? nicknames.join('、') : '尚無'}`,
+    '',
+  ]
+
+  for (const [cat, label] of Object.entries(categoryTitles)) {
+    const list = grouped[cat]
+    if (!list || list.length === 0) continue
+    lines.push(`## ${label}`)
+    for (const item of list) {
+      lines.push(`- ${item.content}`)
+    }
+    lines.push('')
+  }
+
+  return lines.join('\n')
+}
+
+export function parseImportedBackup(rawJson: string): AppPersistedState {
+  const parsed = JSON.parse(rawJson) as Partial<AppPersistedState>
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('備份檔格式不正確')
+  }
+  return mergeWithDefaults(parsed)
+}

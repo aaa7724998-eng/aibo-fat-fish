@@ -1,0 +1,205 @@
+export type ProviderId = 'gemini' | 'deepseek' | 'openai' | 'claude'
+
+export interface ModelOption {
+  id: string
+  label: string
+  tagline: string
+  freeRpd?: number
+  freeRpm?: number
+}
+
+export interface ProviderMeta {
+  id: ProviderId
+  name: string
+  shortName: string
+  tier: 'primary' | 'advanced'
+  description: string
+  defaultBaseUrl: string
+  keyPlaceholder: string
+  docsUrl: string
+  models: ModelOption[]
+}
+
+export interface ProviderConfig {
+  apiKey: string
+  baseUrl: string
+  selectedModel: string
+  customModel: string
+}
+
+export type ThemeMode = 'system' | 'light' | 'dark'
+
+export interface AppSettings {
+  activeProvider: ProviderId
+  providers: Record<ProviderId, ProviderConfig>
+  temperature: number
+  theme: ThemeMode
+  live2dEnabled: boolean
+  showInnerOsByDefault: boolean
+}
+
+export type ExpressionId =
+  | 'default'
+  | '3clever'
+  | '4OAO'
+  | '5QAQ'
+  | '6i gi a ri'
+  | '7keyboard'
+  | '1desk'
+  | '2mic'
+
+export interface PersonalityTraits {
+  /** 傲嬌・口嫌體正直 (0-100) */
+  tsundere: number
+  /** 嘴賤・吐槽毒舌 (0-100) */
+  roast: number
+  /** 摸魚・懶散擺爛 (0-100) */
+  laziness: number
+  /** 白飯・吃貨 Token 執念 (0-100) */
+  riceObsession: number
+  /** 內心戲・話癆 OS 濃度 (0-100) */
+  innerOs: number
+  /** 溫柔・黏人撒嬌 (0-100) */
+  affection: number
+}
+
+export interface PersonalityConfig {
+  fishName: string
+  userCallsign: string
+  presetId: string
+  traits: PersonalityTraits
+  customPrompt: string
+  catchphrases: string
+  avoidWords: string
+  enableInnerOs: boolean
+}
+
+export interface PersonalityPreset {
+  id: string
+  name: string
+  badge: string
+  tagline: string
+  traits: PersonalityTraits
+  catchphrases: string
+  customPrompt: string
+}
+
+export interface PersonalitySnapshot {
+  id: string
+  name: string
+  note: string
+  createdAt: number
+  config: PersonalityConfig
+  goodCount: number
+  badCount: number
+}
+
+export interface FishVitals {
+  /** Current body weight in kg (starts at 38.0 kg, grows with tokens & rice bowls) */
+  weightKg: number
+  totalTokensFed: number
+  todayTokensFed: number
+  todayDateKey: string
+  riceBowlsTotal: number
+  riceBowlsToday: number
+  /** 0 - 100 fullness */
+  fullness: number
+  /** -1 to +1 emotional valence */
+  mood: number
+  moodLabel: string
+  pokeCount: number
+  totalTurns: number
+  firstMetAt: number
+  lastActiveAt: number
+}
+
+export type MemoryCategory = 'identity' | 'preference' | 'habit' | 'goal' | 'event' | 'dislike'
+
+export interface MemoryItem {
+  id: string
+  content: string
+  category: MemoryCategory
+  confidence: number
+  source: 'auto' | 'tool' | 'manual'
+  createdAt: number
+  updatedAt: number
+}
+
+export interface NicknameRecord {
+  id: string
+  nickname: string
+  reason: string
+  createdAt: number
+  pinned?: boolean
+}
+
+export interface ChatImage {
+  id: string
+  mimeType: string
+  base64: string
+  previewUrl: string
+}
+
+export type FeedbackRating = 'up' | 'down'
+
+export interface MessageFeedback {
+  rating: FeedbackRating
+  tag?: string
+  at: number
+}
+
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  innerOs?: string
+  expression?: ExpressionId
+  images?: ChatImage[]
+  tokensUsed?: number
+  createdAt: number
+  isError?: boolean
+  isStreaming?: boolean
+  feedback?: MessageFeedback
+  presetSnapshotId?: string
+}
+
+export interface MomentComment {
+  id: string
+  author: 'user' | 'fish'
+  authorName: string
+  text: string
+  createdAt: number
+}
+
+export interface MomentPost {
+  id: string
+  content: string
+  innerOs?: string
+  expression: ExpressionId
+  moodTag: string
+  stats: {
+    riceBowlsToday: number
+    tokensToday: number
+    weightKg: number
+    stageLabel: string
+    relationshipLabel: string
+  }
+  liked: boolean
+  comments: MomentComment[]
+  createdAt: number
+}
+
+export type NavTab = 'chat' | 'moments' | 'memory' | 'lab'
+
+export interface AppPersistedState {
+  version: number
+  settings: AppSettings
+  personality: PersonalityConfig
+  snapshots: PersonalitySnapshot[]
+  vitals: FishVitals
+  memories: MemoryItem[]
+  nicknames: NicknameRecord[]
+  messages: ChatMessage[]
+  moments: MomentPost[]
+  activeExpression: ExpressionId
+}
