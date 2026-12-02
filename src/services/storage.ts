@@ -16,6 +16,12 @@ export function createInitialState(): AppPersistedState {
     personality: structuredClone(DEFAULT_PERSONALITY),
     snapshots: [],
     vitals: createInitialVitals(),
+    sleep: {
+      isSleeping: false,
+      sleepStartedAt: null,
+      lastSyncedAt: null,
+      sessions: [],
+    },
     memories: [],
     nicknames: [],
     messages: [],
@@ -52,6 +58,11 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
     vitals: {
       ...base.vitals,
       ...(raw.vitals ?? {}),
+    },
+    sleep: {
+      ...base.sleep,
+      ...(raw.sleep ?? {}),
+      sessions: Array.isArray(raw.sleep?.sessions) ? raw.sleep.sessions : [],
     },
     memories: Array.isArray(raw.memories) ? raw.memories : [],
     nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],

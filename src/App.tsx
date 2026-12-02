@@ -15,6 +15,7 @@ import { MemoryView } from './components/MemoryView'
 import { MomentsView } from './components/MomentsView'
 import { PersonalityLabView } from './components/PersonalityLabView'
 import { SettingsModal } from './components/SettingsModal'
+import { SleepView } from './components/SleepView'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
 import { generateSingleText, streamFishReply } from './services/aiClient'
 import {
@@ -25,6 +26,14 @@ import {
   getPokeReaction,
   getWeightStage,
 } from './services/fishEngine'
+import {
+  computeSleepScore,
+  formatDurationZh,
+  getWakeupComment,
+  mergeSleepSessions,
+  syncHealthConnectSleep,
+  writeSleepToHealthConnect,
+} from './services/healthConnect'
 import { runBackgroundMemoryExtractor } from './services/memoryExtractor'
 import { generateFishMoment, replyToMomentComment } from './services/momentsEngine'
 import {
@@ -50,6 +59,7 @@ import type {
   MemoryCategory,
   NavTab,
   PersonalitySnapshot,
+  SleepSession,
 } from './types/fish'
 import { uid } from './utils/id'
 import { parseInnerOs } from './utils/innerOs'
@@ -72,6 +82,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
+  const [isSyncingSleep, setIsSyncingSleep] = useState(false)
   const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
   const [stageBubble, setStageBubble] = useState('')
   const [stageMode, setStageMode] = useState<StageMode>('hero')
@@ -295,6 +306,107 @@ export default function App() {
     showToast(res.message)
   }, [showToast])
 
+  const handleSyncSleep = useCallback(async () => {
+    setIsSyncingSleep(true)
+    try {
+      const incoming = await syncHealthConnectSleep(7)
+      setState((prev) => ({
+        ...prev,
+        sleep: {
+          ...prev.sleep,
+          lastSyncedAt: Date.now(),
+          sessions: mergeSleepSessions(prev.sleep.sessions, incoming),
+        },
+      }))
+      if (incoming.length > 0) {
+        const top = incoming[0]
+        showToast(
+          `🌙 已同步 ${incoming.length} 筆睡眠！最近睡了 ${formatDurationZh(top.durationMin)}（${top.score} 分）`
+        )
+      } else {
+        showToast('已連線健康系統，目前最近 7 天尚無手錶／健康 App 寫入的睡眠紀錄。')
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '同步睡眠資料失敗')
+    } finally {
+      setIsSyncingSleep(false)
+    }
+  }, [showToast])
+
+  const handleStartSleep = useCallback(() => {
+    const now = Date.now()
+    setState((prev) => ({
+      ...prev,
+      activeExpression: '1desk',
+      sleep: {
+        ...prev.sleep,
+        isSleeping: true,
+        sleepStartedAt: now,
+      },
+    }))
+    showToast('🌙 晚安～大肥魚進入深海睡眠陪伴模式')
+  }, [showToast])
+
+  const handleWakeUp = useCallback(
+    async (writeToHealth: boolean) => {
+      const snap = stateRef.current
+      const startMs = snap.sleep.sleepStartedAt ?? Date.now() - 60_000
+      const endMs = Date.now()
+      const durationMin = Math.max(1, Math.round((endMs - startMs) / 60_000))
+
+      const session: SleepSession = {
+        id: uid('sleep'),
+        startTimeMs: startMs,
+        endTimeMs: endMs,
+        durationMin,
+        deepMin: 0,
+        remMin: 0,
+        lightMin: durationMin,
+        awakeMin: 0,
+        source: 'manual',
+        sourceLabel: 'Aibo 睡眠陪伴',
+        score: computeSleepScore({ durationMin, startTimeMs: startMs }),
+      }
+
+      let wroteHc = false
+      if (writeToHealth && durationMin >= 10) {
+        wroteHc = await writeSleepToHealthConnect(startMs, endMs, '與 Aibo 大肥魚一起睡眠')
+      }
+
+      const wakeComment = getWakeupComment(session, snap.personality)
+      const bonusMood = durationMin >= 360 ? 0.24 : 0.08
+
+      setState((prev) => {
+        const nextMood = Number(Math.min(1, prev.vitals.mood + bonusMood).toFixed(2))
+        return {
+          ...prev,
+          activeExpression: durationMin >= 360 ? '4OAO' : '5QAQ',
+          vitals: {
+            ...prev.vitals,
+            mood: nextMood,
+            moodLabel: deriveMoodLabel(prev.vitals.fullness, nextMood),
+            lastActiveAt: endMs,
+          },
+          sleep: {
+            ...prev.sleep,
+            isSleeping: false,
+            sleepStartedAt: null,
+            sessions: mergeSleepSessions(prev.sleep.sessions, [session]),
+          },
+        }
+      })
+
+      setStageBubble(wakeComment)
+      setActiveTab('chat')
+      showToast(
+        wroteHc
+          ? `☀️ 早安！已紀錄 ${formatDurationZh(durationMin)} 並寫入 Android 健康系統`
+          : `☀️ 早安！本次睡眠陪伴 ${formatDurationZh(durationMin)}`
+      )
+    },
+    [showToast]
+  )
+
   const handleFeedRice = useCallback(() => {
     const current = stateRef.current
     const prevStage = getWeightStage(current.vitals.weightKg)
@@ -364,6 +476,7 @@ export default function App() {
           vitals: snap.vitals,
           memories: snap.memories,
           nicknames: snap.nicknames,
+          sleepSessions: snap.sleep.sessions,
           messages: historyForModel,
           signal: controller.signal,
           onReasoning: (delta) => {
@@ -781,6 +894,25 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'sleep' && (
+          <SleepView
+            fishName={state.personality.fishName}
+            sleep={state.sleep}
+            isSyncing={isSyncingSleep}
+            onSyncHealthConnect={handleSyncSleep}
+            onStartSleep={handleStartSleep}
+            onWakeUp={handleWakeUp}
+            onAskFishAboutSleep={(session) => {
+              setActiveTab('chat')
+              void handleSend(
+                `剛同步完我的睡眠紀錄：我睡了 ${formatDurationZh(session.durationMin)}（評分 ${session.score} 分），快點評一下我的作息！`,
+                []
+              )
+            }}
+            onToast={showToast}
+          />
+        )}
+
         {activeTab === 'moments' && (
           <MomentsView
             fishName={state.personality.fishName}
@@ -898,8 +1030,18 @@ export default function App() {
             className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
             onClick={() => setActiveTab('chat')}
           >
-            <Fish size={19} />
-            <span>養魚互動</span>
+            <Fish size={18} />
+            <span>互動</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'sleep' ? 'active' : ''}`}
+            onClick={() => setActiveTab('sleep')}
+          >
+            <Moon size={18} />
+            <span>睡眠</span>
+            {state.sleep.isSleeping && <span className="nav-badge">Z</span>}
           </button>
 
           <button
@@ -907,7 +1049,7 @@ export default function App() {
             className={`nav-item ${activeTab === 'moments' ? 'active' : ''}`}
             onClick={() => setActiveTab('moments')}
           >
-            <Sparkles size={19} />
+            <Sparkles size={18} />
             <span>朋友圈</span>
             {state.moments.length > 0 && <span className="nav-badge">{state.moments.length}</span>}
           </button>
@@ -917,7 +1059,7 @@ export default function App() {
             className={`nav-item ${activeTab === 'memory' ? 'active' : ''}`}
             onClick={() => setActiveTab('memory')}
           >
-            <BookHeart size={19} />
+            <BookHeart size={18} />
             <span>認識我</span>
             {state.memories.length > 0 && <span className="nav-badge">{state.memories.length}</span>}
           </button>
@@ -927,8 +1069,8 @@ export default function App() {
             className={`nav-item ${activeTab === 'lab' ? 'active' : ''}`}
             onClick={() => setActiveTab('lab')}
           >
-            <FlaskConical size={19} />
-            <span>人格實驗</span>
+            <FlaskConical size={18} />
+            <span>實驗室</span>
           </button>
         </nav>
       </div>

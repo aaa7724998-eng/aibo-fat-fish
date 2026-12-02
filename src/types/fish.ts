@@ -190,7 +190,28 @@ export interface MomentPost {
   createdAt: number
 }
 
-export type NavTab = 'chat' | 'moments' | 'memory' | 'lab'
+export interface SleepSession {
+  id: string
+  startTimeMs: number
+  endTimeMs: number
+  durationMin: number
+  deepMin: number
+  remMin: number
+  lightMin: number
+  awakeMin: number
+  source: 'health_connect' | 'manual'
+  sourceLabel?: string
+  score: number
+}
+
+export interface SleepState {
+  isSleeping: boolean
+  sleepStartedAt: number | null
+  lastSyncedAt: number | null
+  sessions: SleepSession[]
+}
+
+export type NavTab = 'chat' | 'sleep' | 'moments' | 'memory' | 'lab'
 
 export interface AppPersistedState {
   version: number
@@ -198,6 +219,7 @@ export interface AppPersistedState {
   personality: PersonalityConfig
   snapshots: PersonalitySnapshot[]
   vitals: FishVitals
+  sleep: SleepState
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
   messages: ChatMessage[]

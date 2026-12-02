@@ -100,3 +100,48 @@ describe('promptBuilder & storage', () => {
     expect(md).toContain('喜歡半夜寫程式')
   })
 })
+
+import { computeSleepScore, summarizeSleepForPrompt } from './healthConnect'
+
+describe('healthConnect sleep helpers', () => {
+  it('computes high sleep score for healthy 8h bedtime and lower score for 4.5h late night', () => {
+    const goodBed = new Date('2026-12-01T23:15:00').getTime()
+    const goodScore = computeSleepScore({
+      durationMin: 480,
+      startTimeMs: goodBed,
+      deepMin: 110,
+      remMin: 95,
+    })
+    const lateBed = new Date('2026-12-02T03:00:00').getTime()
+    const poorScore = computeSleepScore({
+      durationMin: 270,
+      startTimeMs: lateBed,
+      deepMin: 30,
+      remMin: 20,
+    })
+    expect(goodScore).toBeGreaterThanOrEqual(85)
+    expect(poorScore).toBeLessThan(65)
+  })
+
+  it('formats latest sleep summary cleanly for system prompt injection', () => {
+    const now = Date.now()
+    const summary = summarizeSleepForPrompt([
+      {
+        id: 's1',
+        startTimeMs: now - 8 * 3_600_000,
+        endTimeMs: now - 30 * 60_000,
+        durationMin: 450,
+        deepMin: 90,
+        remMin: 80,
+        lightMin: 280,
+        awakeMin: 10,
+        source: 'health_connect',
+        sourceLabel: '小米運動健康',
+        score: 90,
+      },
+    ])
+    expect(summary).toContain('7 小時 30 分')
+    expect(summary).toContain('小米運動健康')
+    expect(summary).toContain('90/100')
+  })
+})

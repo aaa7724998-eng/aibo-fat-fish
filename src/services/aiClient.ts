@@ -9,6 +9,7 @@ import type {
   MemoryItem,
   NicknameRecord,
   PersonalityConfig,
+  SleepSession,
 } from '../types/fish'
 import { buildFishSystemPrompt } from './promptBuilder'
 
@@ -24,6 +25,7 @@ export interface StreamFishOptions {
   vitals: FishVitals
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
+  sleepSessions?: SleepSession[]
   messages: ChatMessage[]
   signal: AbortSignal
   onChunk: (delta: string) => void
@@ -584,6 +586,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       vitals: options.vitals,
       memories: options.memories,
       nicknames: options.nicknames,
+      sleepSessions: options.sleepSessions,
       allowTools: !options.disableTools,
     })
 
