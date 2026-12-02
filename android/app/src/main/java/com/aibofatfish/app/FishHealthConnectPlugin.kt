@@ -101,7 +101,7 @@ class FishHealthConnectPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun requestPermissions(call: PluginCall) {
+    override fun requestPermissions(call: PluginCall) {
         val status = HealthConnectClient.getSdkStatus(context)
         if (status != HealthConnectClient.SDK_AVAILABLE) {
             call.reject("此裝置尚未安裝或啟用 Android 健康連線 (Health Connect)。")
