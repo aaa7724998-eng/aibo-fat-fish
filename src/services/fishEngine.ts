@@ -198,6 +198,7 @@ export function feedTokensAndUpdateVitals(
   vitals: FishVitals,
   tokensConsumed: number,
   options?: {
+    riceTokens?: number
     manualRiceBowls?: number
     userText?: string
     countTurn?: boolean
@@ -207,7 +208,10 @@ export function feedTokensAndUpdateVitals(
   const now = options?.now ?? Date.now()
   const synced = normalizeTodayCounters(vitals, now)
   const safeTokens = Math.max(0, Math.round(tokensConsumed))
-  const tokenBowls = safeTokens / TOKENS_PER_RICE_BOWL
+  const tokenBowls =
+    options?.riceTokens !== undefined
+      ? Math.min(1.2, Math.max(0, Math.round(options.riceTokens)) / TOKENS_PER_RICE_BOWL)
+      : safeTokens / TOKENS_PER_RICE_BOWL
   const manualBowls = options?.manualRiceBowls ?? 0
   const gainedBowls = tokenBowls + manualBowls
 
@@ -215,7 +219,9 @@ export function feedTokensAndUpdateVitals(
   const weightMultiplier = synced.weightKg < 50 ? 0.36 : synced.weightKg < 70 ? 0.24 : 0.14
   const weightGain = gainedBowls * weightMultiplier
   const nextWeight = Number(Math.min(120, synced.weightKg + weightGain).toFixed(2))
-  const nextFullness = Number(Math.min(100, synced.fullness + gainedBowls * 8.5 + (manualBowls > 0 ? 12 : 2)).toFixed(1))
+  const nextFullness = Number(
+    Math.min(100, synced.fullness + gainedBowls * 8.5 + (manualBowls > 0 ? 12 : 2)).toFixed(1)
+  )
 
   let moodDelta = manualBowls > 0 ? 0.16 : 0.04
   const txt = options?.userText ?? ''

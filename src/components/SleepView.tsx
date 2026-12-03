@@ -6,6 +6,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sun,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -29,6 +30,7 @@ interface SleepViewProps {
   onStartSleep: () => void
   onWakeUp: (writeToHealth: boolean) => Promise<void>
   onAskFishAboutSleep: (session: SleepSession) => void
+  onDeleteSession?: (sessionId: string) => void
   onToast: (msg: string) => void
 }
 
@@ -68,6 +70,7 @@ export function SleepView({
   onStartSleep,
   onWakeUp,
   onAskFishAboutSleep,
+  onDeleteSession,
   onToast,
 }: SleepViewProps) {
   const [hcStatus, setHcStatus] = useState<HealthConnectStatus>({
@@ -407,14 +410,27 @@ export function SleepView({
               })}
             </div>
 
-            <button
-              type="button"
-              className="btn pink sm"
-              style={{ width: '100%', marginTop: 12 }}
-              onClick={() => onAskFishAboutSleep(latest)}
-            >
-              <MessageCircle size={14} /> 讓 {fishName} 點評我最近這次睡眠！
-            </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn pink sm"
+                style={{ flex: 1 }}
+                onClick={() => onAskFishAboutSleep(latest)}
+              >
+                <MessageCircle size={14} /> 讓 {fishName} 點評最近這次睡眠！
+              </button>
+              {onDeleteSession && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => onDeleteSession(latest.id)}
+                  title="刪除這筆睡眠紀錄"
+                  aria-label="刪除這筆睡眠紀錄"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
           </>
         )}
       </div>

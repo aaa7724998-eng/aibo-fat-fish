@@ -245,11 +245,17 @@ export function getMinutesOfDay(date: Date = new Date()): number {
   return date.getHours() * 60 + date.getMinutes()
 }
 
+function applyCallsign(text: string, callsign: string): string {
+  const safe = callsign.trim() || '魚片'
+  return safe === '魚片' ? text : text.replaceAll('魚片', safe)
+}
+
 function buildBlockFromHobby(
   hobby: FishHobby,
   startMin: number,
   endMin: number,
-  seed: number
+  seed: number,
+  callsign = '魚片'
 ): ScheduleBlock {
   const templates = HOBBY_TEMPLATES[hobby.id]
   if (templates && templates.length > 0) {
@@ -258,9 +264,9 @@ function buildBlockFromHobby(
       id: uid('sched'),
       startMin,
       endMin,
-      title: tpl.title,
-      detail: tpl.detail,
-      innerThought: tpl.innerThought,
+      title: applyCallsign(tpl.title, callsign),
+      detail: applyCallsign(tpl.detail, callsign),
+      innerThought: applyCallsign(tpl.innerThought, callsign),
       hobbyId: hobby.id,
       emoji: hobby.emoji,
       expression: hobby.expression,
@@ -274,7 +280,7 @@ function buildBlockFromHobby(
     endMin,
     title: `${hobby.name}時光`,
     detail: hobby.description || `專心投入自己喜歡的「${hobby.name}」，享受專屬的自由時間！`,
-    innerThought: `這可是魚片推薦／我超喜歡的興趣，今天一定要好好玩一下～`,
+    innerThought: applyCallsign(`這可是魚片推薦／我超喜歡的興趣，今天一定要好好玩一下～`, callsign),
     hobbyId: hobby.id,
     emoji: hobby.emoji,
     expression: hobby.expression,
@@ -282,12 +288,19 @@ function buildBlockFromHobby(
   }
 }
 
-export function pickOutcomeForBlock(block: ScheduleBlock, hobbies: FishHobby[], seed: number): string {
-  if (block.outcomeLog && block.outcomeLog.trim()) return block.outcomeLog
+export function pickOutcomeForBlock(
+  block: ScheduleBlock,
+  hobbies: FishHobby[],
+  seed: number,
+  callsign = '魚片'
+): string {
+  if (block.outcomeLog && block.outcomeLog.trim()) {
+    return applyCallsign(block.outcomeLog, callsign)
+  }
   const templates = block.hobbyId ? HOBBY_TEMPLATES[block.hobbyId] : undefined
   if (templates && templates.length > 0) {
     const matched = templates.find((t) => t.title === block.title) ?? templates[0]
-    return pickSeeded(matched.outcomes, seed)
+    return applyCallsign(pickSeeded(matched.outcomes, seed), callsign)
   }
   const hobby = hobbies.find((h) => h.id === block.hobbyId)
   if (hobby) {
@@ -303,6 +316,7 @@ export function buildProceduralDailySchedule(
   salt = 0
 ): DailySchedule {
   const seedBase = hashSeed(`${dateKey}:${personality.presetId}:${salt}`)
+  const callsign = personality.userCallsign.trim() || '魚片'
   const enabledHobbies = hobbies.filter((h) => h.enabled)
   const pool = enabledHobbies.length > 0 ? enabledHobbies : DEFAULT_HOBBIES
 
@@ -339,13 +353,13 @@ export function buildProceduralDailySchedule(
       detail: isLazy
         ? '在水族箱裡翻三個身才肯起床，順便看看今天天氣跟有沒有人找我。'
         : '洗把臉抖抖魚鰭，吃一碗香噴噴早餐開啟充滿活力的早晨！',
-      innerThought: '不知道魚片今天幾點起床呢，如果睡過頭我一定要吐槽一下。',
+      innerThought: `不知道${callsign}今天幾點起床呢，醒來記得來跟我打聲招呼。`,
       emoji: '☀️',
       expression: 'default',
       status: 'upcoming',
       outcomeLog: '早起伸展完成，今天也是圓潤可愛的深海鯨魚狀態！',
     },
-    buildBlockFromHobby(hobbyMorning, 585, 720, seedBase + 11), // 09:45 - 12:00
+    buildBlockFromHobby(hobbyMorning, 585, 720, seedBase + 11, callsign), // 09:45 - 12:00
     {
       id: uid('sched'),
       startMin: 720,
@@ -354,36 +368,36 @@ export function buildProceduralDailySchedule(
       detail: lovesRice
         ? '準時開飯！專心品嚐今日特選白飯便當，吃完順理成章午睡 20 分鐘。'
         : '吃點喜歡的中餐，聽著氣泡聲閉眼午休一下。',
-      innerThought: '飯點絕不妥協！等等要是魚片忘記吃午餐我可要唸人囉。',
+      innerThought: `飯點最大！等等看看${callsign}今天午餐吃什麼好料。`,
       hobbyId: 'hobby_cooking',
       emoji: '🍚',
       expression: '4OAO',
       status: 'upcoming',
     },
-    buildBlockFromHobby(hobbyAfternoon, 840, 1050, seedBase + 23), // 14:00 - 17:30
+    buildBlockFromHobby(hobbyAfternoon, 840, 1050, seedBase + 23, callsign), // 14:00 - 17:30
     {
       id: uid('sched'),
       startMin: 1050,
       endMin: 1170, // 17:30 - 19:30
-      title: isAffectionate ? '傍晚放空＋等魚片下班冒泡' : '黃昏散步與晚餐覓食',
+      title: isAffectionate ? `傍晚放空＋等${callsign}下班冒泡` : '黃昏散步與晚餐覓食',
       detail: isAffectionate
-        ? '趴在螢幕玻璃旁邊看夕陽，一邊整理今天想分享的小事等魚片出現。'
+        ? `趴在螢幕玻璃旁邊看夕陽，一邊整理今天想分享的小事等${callsign}出現。`
         : '欣賞橘紅色的海面晚霞，煩惱今晚要吃什麼才不會被說變胖。',
       innerThought: isAffectionate
-        ? '哼，才不是特別在等誰呢，只是剛好游到螢幕最前面而已！'
+        ? '剛好游到螢幕最前面看夕陽，順便看看今天過得怎麼樣！'
         : '傍晚的橘色光線照在水面上超漂亮，適合發呆。',
       emoji: '🌅',
       expression: '3clever',
       status: 'upcoming',
       outcomeLog: '看完夕陽順便解決晚餐，傍晚微風超舒服 🌅',
     },
-    buildBlockFromHobby(hobbyEvening, 1170, 1350, seedBase + 37), // 19:30 - 22:30
+    buildBlockFromHobby(hobbyEvening, 1170, 1350, seedBase + 37, callsign), // 19:30 - 22:30
     {
       id: uid('sched'),
       startMin: 1350,
       endMin: 1440, // 22:30 - 24:00
       title: '睡前小日記＋準備晚安儀式',
-      detail: '整理今天的娛樂心得與小本本，換上睡衣調暗燈光準備催魚片早點睡。',
+      detail: `整理今天的娛樂心得與小本本，換上睡衣調暗燈光，提醒${callsign}早點休息。`,
       innerThought: '今天過得好充實，希望明天也能開開心心過自己的小日子 🌙',
       emoji: '🫧',
       expression: '1desk',
@@ -511,10 +525,12 @@ export function tickFishLife(
     if (isPast) {
       if (block.status !== 'done') {
         changed = true
+        const callsign = personality.userCallsign.trim() || '魚片'
         const outcome = pickOutcomeForBlock(
           block,
           currentHobbies,
-          hashSeed(`${todayKey}:${block.id}:${idx}`)
+          hashSeed(`${todayKey}:${block.id}:${idx}`),
+          callsign
         )
         const xpGain = block.hobbyId ? 20 : 10
         const awarded = awardHobbyXp(currentHobbies, block.hobbyId, xpGain)
@@ -615,12 +631,14 @@ export function getBlockProgressPercent(block: ScheduleBlock, now: Date = new Da
 export function joinScheduleActivity(
   life: FishLifeState,
   blockId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  userCallsign = '魚片'
 ): { life: FishLifeState; block: ScheduleBlock | null; leveledUpHobby?: FishHobby } {
   const target = life.schedule.blocks.find((b) => b.id === blockId)
   if (!target) return { life, block: null }
   if (target.joinedByUser) return { life, block: target }
 
+  const safeCallsign = userCallsign.trim() || '魚片'
   const xpBonus = 15
   const awarded = awardHobbyXp(life.hobbies, target.hobbyId, xpBonus)
   const updatedBlock: ScheduleBlock = {
@@ -633,8 +651,8 @@ export function joinScheduleActivity(
     dateKey: life.schedule.dateKey,
     timeLabel: `${formatMinutesHHMM(target.startMin)}-${formatMinutesHHMM(target.endMin)}`,
     emoji: target.emoji,
-    title: `和魚片一起：${target.title}`,
-    outcome: `魚片跑來突襲探班陪我一起玩！雙倍快樂，熟練度額外 +${xpBonus} XP 💗`,
+    title: `和${safeCallsign}一起：${target.title}`,
+    outcome: `${safeCallsign}跑來突襲探班陪我一起玩！雙倍快樂，熟練度額外 +${xpBonus} XP 💗`,
     xpGained: xpBonus,
     hobbyName: awarded.hobbyName,
     joinedByUser: true,

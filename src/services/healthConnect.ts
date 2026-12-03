@@ -206,7 +206,9 @@ export function formatDurationZh(totalMin: number): string {
 
 export function summarizeSleepForPrompt(sessions: SleepSession[]): string {
   if (!sessions || sessions.length === 0) return ''
-  const latest = sessions[0]
+  const meaningful = sessions.filter((s) => s.durationMin >= 15)
+  if (meaningful.length === 0) return ''
+  const latest = meaningful[0]
   const ageHours = (Date.now() - latest.endTimeMs) / 3_600_000
   if (ageHours > 72) return ''
 

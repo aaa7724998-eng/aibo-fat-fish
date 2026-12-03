@@ -116,7 +116,7 @@ export async function runBackgroundMemoryExtractor(params: {
 
   const existingNicks = nicknames.map((n) => n.nickname).join('、') || '無'
 
-  const prompt = `請分析剛剛使用者與「${personality.fishName}」的一輪對話，只輸出合法 JSON，不要其他文字：
+  const prompt = `請分析剛剛使用者與「${personality.fishName}」的一輪對話，回傳合法 JSON：
 {
   "memories": [
     { "content": "簡短一句關於使用者的長期事實", "category": "identity|preference|habit|goal|event|dislike" }
@@ -124,17 +124,18 @@ export async function runBackgroundMemoryExtractor(params: {
   "nickname": null 或 { "nickname": "2-6字可愛好笑的外號", "reason": "簡短理由" }
 }
 
-規則：
-1. 只萃取「使用者親口透露」且值得長期記住的事實（姓名/暱稱、職業/專長、喜好、生活習慣、近期目標、發生的事、地雷）。
-2. 不要重複下面已記住的內容；如果這輪只是閒聊沒新資訊，memories 請回傳空陣列 []。
-3. nickname 只有在出現特別有梗的新特徵時才偶爾產生（大多數時候回傳 null，且勿與已有外號重複：${existingNicks}）。
+擷取原則：
+1. 專注收錄「使用者親口主動分享」且值得長期記住的個人事實（姓名/暱稱、職業/專長、喜好、生活習慣、近期目標、重要事件、雷點）。
+2. 天氣系統自動感應的城市屬於當下即時位置，唯有在使用者本人親口說出居住地時才收錄為居住記憶。
+3. 聚焦新增【已知記憶】中尚未記載的新資訊；若這輪屬於輕鬆閒聊且未出現新的個人資訊，memories 回傳空陣列 []。
+4. nickname 留待出現特別有梗的新特徵時偶爾發想（大多數時候回傳 null，並挑一個不同於 ${existingNicks} 的全新稱呼）。
 
 【已知記憶】
 ${existingList}
 
 【本輪對話】
-使用者：${cleanUser}
-大肥魚：${assistantMessage.slice(0, 260)}`
+使用者（長期記憶唯一來源）：${cleanUser}
+大肥魚（僅作語境脈絡參考）：${assistantMessage.slice(0, 220)}`
 
   try {
     const raw = await generateSingleText({

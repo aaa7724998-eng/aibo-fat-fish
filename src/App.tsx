@@ -495,7 +495,21 @@ export default function App() {
       const snap = stateRef.current
       const startMs = snap.sleep.sleepStartedAt ?? Date.now() - 60_000
       const endMs = Date.now()
-      const durationMin = Math.max(1, Math.round((endMs - startMs) / 60_000))
+      const durationMin = Math.max(0, Math.round((endMs - startMs) / 60_000))
+
+      if (durationMin < 10) {
+        setState((prev) => ({
+          ...prev,
+          activeExpression: 'default',
+          sleep: {
+            ...prev.sleep,
+            isSleeping: false,
+            sleepStartedAt: null,
+          },
+        }))
+        showToast('☀️ 已結束小憩陪伴（滿 10 分鐘才會寫入正式睡眠紀錄喔～）')
+        return
+      }
 
       const session: SleepSession = {
         id: uid('sleep'),
@@ -706,6 +720,7 @@ export default function App() {
         setState((prev) => {
           const prevStage = getWeightStage(prev.vitals.weightKg)
           const nextVitals = feedTokensAndUpdateVitals(prev.vitals, tokensUsed, {
+            riceTokens: estimatedTokens,
             userText: userMsg.content,
             countTurn: true,
           })
@@ -907,7 +922,11 @@ export default function App() {
   const handleJoinActivity = useCallback(
     (block: ScheduleBlock) => {
       const snap = stateRef.current
-      const res = joinScheduleActivity(snap.life, block.id, new Date())
+      const activeCallsign =
+        snap.nicknames.find((n) => n.pinned)?.nickname ||
+        snap.personality.userCallsign.trim() ||
+        '魚片'
+      const res = joinScheduleActivity(snap.life, block.id, new Date(), activeCallsign)
       setState((prev) => ({
         ...prev,
         activeExpression: block.expression,
@@ -1570,6 +1589,16 @@ export default function App() {
                 `剛同步完我的睡眠紀錄：我睡了 ${formatDurationZh(session.durationMin)}（評分 ${session.score} 分），快點評一下我的作息！`,
                 []
               )
+            }}
+            onDeleteSession={(sessionId) => {
+              setState((prev) => ({
+                ...prev,
+                sleep: {
+                  ...prev.sleep,
+                  sessions: prev.sleep.sessions.filter((s) => s.id !== sessionId),
+                },
+              }))
+              showToast('🗑️ 已移除該筆睡眠紀錄')
             }}
             onToast={showToast}
           />

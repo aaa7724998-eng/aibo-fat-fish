@@ -201,11 +201,13 @@ export function summarizeHydrationForPrompt(
 
   let nudge = ''
   if (pct >= 100) {
-    nudge = '今天已經喝水達標，可以大大誇獎對方！'
-  } else if (hour >= 13 && pct < 35) {
-    nudge = '已經下午了水喝得很少，聊天時記得順口提醒對方喝一口水跟你吐泡泡乾杯！'
+    nudge = '今天已經喝水達標，聊到時可以大大誇獎對方！'
+  } else if (hoursSinceDrink !== null && hoursSinceDrink < 1) {
+    nudge = '對方剛剛才補過水，水分狀態清爽良好。'
+  } else if (hour >= 13 && pct < 35 && (hoursSinceDrink === null || hoursSinceDrink >= 2)) {
+    nudge = '今天水分補充還比較少，聊到天氣熱或生活作息時可以順口邀請對方喝一口水跟你吐泡泡乾杯。'
   } else if (hoursSinceDrink !== null && hoursSinceDrink >= 3) {
-    nudge = `已經 ${hoursSinceDrink} 小時沒喝水了，可以順口關心提醒一下！`
+    nudge = `距離上次喝水已經 ${hoursSinceDrink} 小時，聊到時機合適可以溫柔提醒補口水。`
   }
 
   return `使用者今日喝水進度：${cur.todayMl}/${cur.goalMl} ml（約 ${cups}/${goalCups} 杯，完成 ${pct}%${cur.streakDays > 0 ? `，連續達標 ${cur.streakDays} 天` : ''}）。${nudge}`.trim()

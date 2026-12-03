@@ -561,3 +561,71 @@ describe('hydrationService water-wave tracker', () => {
     expect(rolled.streakDays).toBe(1)
   })
 })
+
+import { buildProceduralDailySchedule } from './lifeEngine'
+
+describe('naturalness & telemetry fixes', () => {
+  it('scales rice bowls naturally using conversational riceTokens even when API totalTokens is large', () => {
+    const start = createInitialVitals(1_700_000_000_000)
+    const fed = feedTokensAndUpdateVitals(start, 6500, {
+      riceTokens: 280,
+      countTurn: true,
+      now: 1_700_000_010_000,
+    })
+    expect(fed.totalTokensFed).toBe(6500)
+    expect(fed.riceBowlsToday).toBeCloseTo(0.7, 2)
+    expect(fed.weightKg).toBeLessThan(39)
+  })
+
+  it('uses custom userCallsign consistently in system prompt [OS] guidance and life schedule', () => {
+    const crisPersonality = { ...DEFAULT_PERSONALITY, userCallsign: 'Cris' }
+    const prompt = buildFishSystemPrompt({
+      personality: crisPersonality,
+      vitals: createInitialVitals(),
+      memories: [],
+      nicknames: [],
+    })
+    expect(prompt).toContain('統一直接用「Cris」或「這傢伙」')
+    expect(prompt).toContain('[OS] 喔？Cris總算游過來找我說話了')
+
+    const schedule = buildProceduralDailySchedule('2026-12-03', crisPersonality, [])
+    const combined = schedule.blocks
+      .map((b) => `${b.title} ${b.detail} ${b.innerThought}`)
+      .join('\n')
+    expect(combined).toContain('Cris')
+    expect(combined).not.toContain('魚片')
+
+    const life = createInitialLifeState(crisPersonality, new Date('2026-12-03T09:00:00'))
+    const joined = joinScheduleActivity(life, life.schedule.blocks[1].id, new Date(), 'Cris')
+    expect(joined.life.logs[0].title).toContain('和Cris一起')
+  })
+
+  it('ignores accidental short test sleep records under 15 minutes in prompt summary', () => {
+    const now = Date.now()
+    const summary = summarizeSleepForPrompt([
+      {
+        id: 'test_1min',
+        startTimeMs: now - 60_000,
+        endTimeMs: now,
+        durationMin: 1,
+        deepMin: 0,
+        remMin: 0,
+        lightMin: 1,
+        awakeMin: 0,
+        source: 'manual',
+        sourceLabel: 'Aibo 睡眠陪伴',
+        score: 37,
+      },
+    ])
+    expect(summary).toBe('')
+  })
+
+  it('reports hydrated status calmly right after the user just drank water', () => {
+    const t = new Date('2026-12-03T15:00:00')
+    const base = createInitialHydrationState(t)
+    const logged = logWaterDrink(base, { ml: 250, label: '一杯開水', emoji: '🥤' }, t)
+    const summary = summarizeHydrationForPrompt(logged.hydration, new Date(t.getTime() + 5 * 60_000))
+    expect(summary).toContain('剛剛才補過水')
+  })
+})
+
