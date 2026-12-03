@@ -577,9 +577,9 @@ describe('naturalness & telemetry fixes', () => {
     expect(fed.weightKg).toBeLessThan(39)
   })
 
-  it('uses custom userCallsign consistently and rotates natural rhythm without fixed [OS] opener templates', () => {
+  it('uses custom userCallsign consistently and adapts response posture by user cue and Aibo live motivations', () => {
     const crisPersonality = { ...DEFAULT_PERSONALITY, userCallsign: 'Cris' }
-    const promptShort = buildFishSystemPrompt({
+    const promptTease = buildFishSystemPrompt({
       personality: crisPersonality,
       vitals: createInitialVitals(),
       memories: [],
@@ -588,22 +588,37 @@ describe('naturalness & telemetry fixes', () => {
         { id: 'u1', role: 'user', content: 'Bug果然永遠修不完 哈哈', createdAt: Date.now() },
       ],
     })
-    expect(promptShort).toContain('在 [OS] 裡直接稱呼對方「Cris」或「他」')
-    expect(promptShort).not.toContain('這傢伙')
-    expect(promptShort).not.toContain('總算游過來找我說話了')
-    expect(promptShort).toContain('1～2 句精巧俐落的話')
+    expect(promptTease).toContain('在 [OS] 裡直接稱呼對方「Cris」或「他」')
+    expect(promptTease).not.toContain('這傢伙')
+    expect(promptTease).not.toContain('總算游過來找我說話了')
+    expect(promptTease).toContain('本輪情境感受與你此刻的內在動機')
+    expect(promptTease).toContain('1～2 句精巧俐落的話')
 
-    const promptNextTurn = buildFishSystemPrompt({
+    // Comfort situation prioritizes genuine empathy over teasing or side agendas
+    const promptComfort = buildFishSystemPrompt({
       personality: crisPersonality,
-      vitals: { ...createInitialVitals(), totalTurns: 1 },
+      vitals: { ...createInitialVitals(), fullness: 20 },
       memories: [],
       nicknames: [],
       recentMessages: [
-        { id: 'u1', role: 'user', content: 'Bug果然永遠修不完 哈哈', createdAt: Date.now() },
+        { id: 'u2', role: 'user', content: '今天上班好累不想動了', createdAt: Date.now() },
       ],
     })
-    // Dynamic rhythm cue rotates across turns to prevent template repetition
-    expect(promptNextTurn).not.toBe(promptShort)
+    expect(promptComfort).toContain('疲憊或情緒低落')
+    expect(promptComfort).toContain('安靜陪著對方')
+    expect(promptComfort).not.toContain('飽食度 20%')
+
+    // Check-in when genuinely hungry surfaces Aibo's own live hunger drive
+    const promptHungryCheckin = buildFishSystemPrompt({
+      personality: crisPersonality,
+      vitals: { ...createInitialVitals(), fullness: 25 },
+      memories: [],
+      nicknames: [],
+      recentMessages: [
+        { id: 'u3', role: 'user', content: '在幹嘛', createdAt: Date.now() },
+      ],
+    })
+    expect(promptHungryCheckin).toContain('飽食度 25%')
 
     const schedule = buildProceduralDailySchedule('2026-12-03', crisPersonality, [])
     const combined = schedule.blocks
@@ -1229,6 +1244,59 @@ describe('OS + tool-call continuation & Gemini Google Search Grounding', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+})
+
+import { analyzeUserCue, buildTurnMotivationBrief } from './motivationEngine'
+
+describe('motivationEngine situational & internal drive responsiveness', () => {
+  it('distinguishes user conversational cues across comfort, affection, request, checkin, tease, and share', () => {
+    expect(analyzeUserCue('今天上班好累不想動了').kind).toBe('comfort')
+    expect(analyzeUserCue('我會帶你一起走啦').kind).toBe('affection')
+    expect(analyzeUserCue('你幫我查一下北港美食').kind).toBe('request')
+    expect(analyzeUserCue('早安').kind).toBe('checkin')
+    expect(analyzeUserCue('Bug果然永遠修不完 哈哈').kind).toBe('tease')
+    expect(analyzeUserCue('我剛剛去買了一杯超好喝的鮮奶茶回來').kind).toBe('share')
+  })
+
+  it('surfaces fresh discovery sharing drive on open check-ins while keeping emotional priority on affection moments', () => {
+    const now = new Date('2026-12-03T15:00:00')
+    const life = createInitialLifeState(DEFAULT_PERSONALITY, now)
+    life.artifacts = [
+      {
+        id: 'art_fresh',
+        kind: 'wiki',
+        hobbyId: 'hobby_reading',
+        title: '深海管水母冷知識',
+        subtitle: 'Wikipedia',
+        summary: '可長到數十公尺的神奇群體生物',
+        fishReview: '超酷！',
+        createdAt: now.getTime() - 20 * 60_000,
+      },
+    ]
+
+    const checkinBrief = buildTurnMotivationBrief({
+      personality: DEFAULT_PERSONALITY,
+      vitals: createInitialVitals(now.getTime()),
+      life,
+      recentMessages: [{ id: 'u1', role: 'user', content: '在幹嘛', createdAt: now.getTime() }],
+      now,
+    })
+    expect(checkinBrief.userCue.kind).toBe('checkin')
+    expect(checkinBrief.activeDrives.some((d) => d.includes('深海管水母冷知識'))).toBe(true)
+
+    const affectionBrief = buildTurnMotivationBrief({
+      personality: DEFAULT_PERSONALITY,
+      vitals: createInitialVitals(now.getTime()),
+      life,
+      recentMessages: [
+        { id: 'u2', role: 'user', content: '我會帶你一起走啦', createdAt: now.getTime() },
+      ],
+      now,
+    })
+    expect(affectionBrief.userCue.kind).toBe('affection')
+    expect(affectionBrief.activeDrives.some((d) => d.includes('深海管水母冷知識'))).toBe(false)
+    expect(affectionBrief.activeDrives[0]).toContain('心裡')
   })
 })
 

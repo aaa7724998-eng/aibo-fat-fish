@@ -14,6 +14,7 @@ import { getRelationshipStage, getTimeSlotInfo, getWeightStage } from './fishEng
 import { summarizeSleepForPrompt } from './healthConnect'
 import { summarizeHydrationForPrompt } from './hydrationService'
 import { summarizeLifeForPrompt } from './lifeEngine'
+import { buildTurnMotivationBrief } from './motivationEngine'
 import { summarizeWeatherForPrompt } from './weatherService'
 import { summarizeWishesForPrompt } from './wishEngine'
 
@@ -21,30 +22,6 @@ function describeLevel(value: number, low: string, mid: string, high: string): s
   if (value <= 30) return low
   if (value <= 68) return mid
   return high
-}
-
-const TURN_RHYTHM_CUES = [
-  '這輪像傳 LINE 給熟朋友一樣直接切入對方說的重點，俐落接住後自然收尾。',
-  '這輪順著對方的語氣輕鬆接梗或笑一下，把焦點全放在對方剛聊的話題本身。',
-  '這輪語氣放鬆隨性，像一邊窩在沙發上忙自己的小事一邊順口回訊，用一句自然的感嘆或評論留白就好。',
-  '這輪直覺秒回，想到什麼就用日常的「我」順口說出來，語氣輕快真實。',
-  '這輪像老朋友邊聊邊小吐槽，語句長短交錯、節奏鮮活，想到好玩的角度才順勢多說一句。',
-  '這輪語氣帶一點冷面幽默或輕鬆調侃，乾脆俐落、留點餘韻給對方接話。',
-]
-
-function buildTurnRhythmCue(vitals: FishVitals, recentMessages?: ChatMessage[]): string {
-  const lastUser = recentMessages
-    ? [...recentMessages].reverse().find((m) => m.role === 'user')?.content?.trim() ?? ''
-    : ''
-  const turnSeed = Math.abs(vitals.totalTurns + (recentMessages?.length ?? 0))
-  const cue = TURN_RHYTHM_CUES[turnSeed % TURN_RHYTHM_CUES.length]
-
-  const isShortCasual = lastUser.length > 0 && lastUser.length <= 18 && !/[?？]|查|幫我|怎麼|推薦|分析/.test(lastUser)
-  const lengthHint = isShortCasual
-    ? '對方這句是簡短日常閒聊，用 1～2 句精巧俐落的話就能輕鬆接住（約 25～65 字就很剛好）。'
-    : '篇幅隨話題彈性伸縮：聊日常時精簡輕快，對方想深聊或問事情時再自然展開。'
-
-  return `- 本輪節奏靈感：${cue}\n- 本輪篇幅手感：${lengthHint}`
 }
 
 export function buildPersonalityDirectives(personality: PersonalityConfig): string {
@@ -124,15 +101,24 @@ export function buildFishSystemPrompt(params: {
   const latestNick = nicknames[0]?.nickname
   const activeCallsign = pinnedNick || personality.userCallsign.trim() || latestNick || '魚片'
 
-  const time = getTimeSlotInfo(new Date(), activeCallsign)
+  const now = new Date()
+  const time = getTimeSlotInfo(now, activeCallsign)
   const weightStage = getWeightStage(vitals.weightKg)
   const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt, activeCallsign)
   const sleepSummary = summarizeSleepForPrompt(sleepSessions)
-  const lifeSummary = summarizeLifeForPrompt(life, new Date(), activeCallsign)
+  const lifeSummary = summarizeLifeForPrompt(life, now, activeCallsign)
   const weatherSummary = summarizeWeatherForPrompt(weather)
   const hydrationSummary = summarizeHydrationForPrompt(hydration)
   const wishSummary = summarizeWishesForPrompt(wishes, activeCallsign)
-  const rhythmCue = buildTurnRhythmCue(vitals, recentMessages)
+  const motivationBrief = buildTurnMotivationBrief({
+    personality,
+    vitals,
+    life,
+    weather,
+    hydration,
+    recentMessages,
+    now,
+  })
 
   const effectiveCore =
     coreMemories !== undefined ? coreMemories : memories.slice(0, 14)
@@ -163,8 +149,8 @@ export function buildFishSystemPrompt(params: {
 
   const osInstruction = personality.enableInnerOs
     ? `【內心戲格式】
-每輪回覆最開頭，先用 [OS] 與 [/OS] 包住一段當下真實在腦海閃過的簡短內心念頭，接著換行寫出你說出口的回覆。
-在 [OS] 裡直接稱呼對方「${activeCallsign}」或「他」，內容像真人的隨興心聲（可能是偷笑、突然聯想、覺得有趣、心軟、走神或小小碎念），每輪用全新的起頭自然流露。`
+每輪回覆最開頭，先用 [OS] 與 [/OS] 包住當下真實閃過的簡短內心念頭，接著換行寫出你說出口的回覆。
+在 [OS] 裡直接稱呼對方「${activeCallsign}」或「他」，真實呈現你對他這句話的直覺感受與你此刻真正的動機（例如想安靜陪著、想順手吐槽、想分享剛發現的事、有點害羞嘴硬、認真想幫忙，或單純懶洋洋回一句），接著自然說出貼合這份動機的回覆。`
     : '直接用自然口語回覆即可。'
 
   const toolInstruction = allowTools
@@ -214,9 +200,10 @@ export function buildFishSystemPrompt(params: {
 
 【活人感聊天手感】
 - 平常自然自稱「我」，像跟熟朋友在手機上傳 LINE 一樣自在對話；偶爾特別得意或耍寶時，再順口喊一聲「本魚／本鯨」增加趣味。
-- 每輪都以新鮮的開場切入話題，收尾方式也自由變換——有時一個輕鬆評論或感嘆就自然留白，有時順著好奇拋一句話，讓互動像真實對話那樣流動。
-${rhythmCue}
-- 把天氣、喝水、睡眠、白飯、體重與行程當作背景生活脈絡安靜收在心裡，當對話剛好提到或狀態有新變化時再自然帶一句，把聚光燈留給對方此刻正在聊的事。
+- 根據「對方剛說的話」與「你自己此刻的動機」自然決定這一輪的語氣、長短與收尾方式（有時一句輕鬆感嘆或吐槽就自然留白，有時順著好奇展開聊開）。
+- 把天氣、喝水、睡眠、白飯、體重與行程當作背景生活脈絡安靜收在心裡，當對話剛好提到或跟你此刻動機契合時再自然帶出。
+
+${motivationBrief.promptBlock}
 
 【背景狀態參考】
 - 時間：${time.full}（${time.vibe}）｜關係階段：${rel.label}｜常叫對方：「${activeCallsign}」
