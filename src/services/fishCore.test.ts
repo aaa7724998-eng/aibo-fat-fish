@@ -629,3 +629,124 @@ describe('naturalness & telemetry fixes', () => {
   })
 })
 
+import { DEFAULT_SETTINGS } from '../config/providers'
+import {
+  recallMemoriesForTurn,
+  reinforceRecalledMemories,
+  toggleMemoryTier,
+} from './hippocampusMemory'
+import { getStorageDiagnostics } from './storage'
+import { cosineSimilarity, normalizeVector } from './vectorMemory'
+
+describe('hippocampus memory, vectors & IndexedDB diagnostics', () => {
+  it('computes L2 normalization and cosine similarity accurately', () => {
+    const v1 = normalizeVector([3, 4, 0])
+    const v2 = normalizeVector([6, 8, 0])
+    const v3 = normalizeVector([0, 0, 5])
+    expect(cosineSimilarity(v1, v2)).toBeCloseTo(1, 3)
+    expect(cosineSimilarity(v1, v3)).toBeCloseTo(0, 3)
+  })
+
+  it('keeps core memories active, awakens matching archival memories, and auto-promotes after 3 recalls', async () => {
+    const now = Date.now()
+    const memories = [
+      {
+        id: 'core_1',
+        content: '稱呼是 Cris，平常愛寫程式',
+        category: 'identity' as const,
+        confidence: 1,
+        source: 'manual' as const,
+        tier: 'core' as const,
+        importance: 0.95,
+        recallCount: 0,
+        createdAt: now - 86_400_000 * 10,
+        updatedAt: now - 86_400_000 * 10,
+      },
+      ...Array.from({ length: 22 }).map((_, idx) => ({
+        id: `arch_${idx}`,
+        content: `無關日常瑣事紀錄編號 ${idx}`,
+        category: 'event' as const,
+        confidence: 0.8,
+        source: 'auto' as const,
+        tier: 'archival' as const,
+        importance: 0.55,
+        recallCount: 0,
+        createdAt: now - 86_400_000 * (idx + 2),
+        updatedAt: now - 86_400_000 * (idx + 2),
+      })),
+      {
+        id: 'arch_ramen',
+        content: '超愛吃濃郁豚骨拉麵加溏心蛋跟大量蔥花',
+        category: 'preference' as const,
+        confidence: 0.9,
+        source: 'auto' as const,
+        tier: 'archival' as const,
+        importance: 0.8,
+        recallCount: 2,
+        createdAt: now - 86_400_000 * 15,
+        updatedAt: now - 86_400_000 * 15,
+      },
+    ]
+
+    const recall = await recallMemoriesForTurn(
+      memories,
+      '今天晚上好想吃豚骨拉麵加溏心蛋喔！',
+      DEFAULT_SETTINGS,
+      { skipRemoteEmbedding: true }
+    )
+
+    expect(recall.coreMemories.map((m) => m.id)).toContain('core_1')
+    expect(recall.recalledMemories[0]?.id).toBe('arch_ramen')
+
+    const reinforced = reinforceRecalledMemories(memories, ['arch_ramen'], now)
+    const promoted = reinforced.find((m) => m.id === 'arch_ramen')
+    expect(promoted?.recallCount).toBe(3)
+    expect(promoted?.tier).toBe('core')
+
+    const toggled = toggleMemoryTier(reinforced, 'arch_ramen')
+    expect(toggled.find((m) => m.id === 'arch_ramen')?.tier).toBe('archival')
+
+    const prompt = buildFishSystemPrompt({
+      personality: DEFAULT_PERSONALITY,
+      vitals: createInitialVitals(),
+      memories,
+      coreMemories: recall.coreMemories,
+      recalledMemories: recall.recalledMemories,
+      nicknames: [],
+    })
+    expect(prompt).toContain('海馬體本輪語義聯想喚醒的相關記憶')
+    expect(prompt).toContain('豚骨拉麵')
+    expect(prompt).toContain('search_web')
+    expect(prompt).toContain('fetch_live_news')
+  })
+
+  it('reports storage diagnostics and strips raw embeddings cleanly during JSON backup export', () => {
+    const st = createInitialState()
+    st.memories = [
+      {
+        id: 'm_vec',
+        content: '喜歡收集海洋插畫',
+        category: 'preference',
+        confidence: 0.9,
+        source: 'manual',
+        tier: 'core',
+        importance: 0.95,
+        recallCount: 1,
+        embedding: [0.6, 0.8],
+        embeddingModel: 'gemini:gemini-embedding-001',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    ]
+
+    const diag = getStorageDiagnostics(st)
+    expect(diag.coreCount).toBe(1)
+    expect(diag.vectorizedCount).toBe(1)
+
+    const exported = JSON.parse(serializeBackupForExport(st)) as typeof st
+    expect(exported.memories[0].tier).toBe('core')
+    expect(exported.memories[0].embedding).toBeUndefined()
+  })
+})
+
+

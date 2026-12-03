@@ -116,6 +116,7 @@ export interface FishVitals {
 }
 
 export type MemoryCategory = 'identity' | 'preference' | 'habit' | 'goal' | 'event' | 'dislike'
+export type MemoryTier = 'core' | 'archival'
 
 export interface MemoryItem {
   id: string
@@ -125,6 +126,16 @@ export interface MemoryItem {
   source: 'auto' | 'tool' | 'manual'
   createdAt: number
   updatedAt: number
+  /** Hippocampus memory tier: 'core' is always active; 'archival' is semantically awakened on demand */
+  tier?: MemoryTier
+  /** 0..1 salience weight */
+  importance?: number
+  /** Number of times this memory was recalled during conversation */
+  recallCount?: number
+  lastRecalledAt?: number
+  /** Compact 256-dim L2-normalized semantic vector persisted in IndexedDB */
+  embedding?: number[]
+  embeddingModel?: string
 }
 
 export interface NicknameRecord {

@@ -17,6 +17,7 @@ import type {
   WishCategory,
 } from '../types/fish'
 import { buildFishSystemPrompt } from './promptBuilder'
+import { fetchLiveWorldNewsForChat, searchWebLive } from './webSearchTools'
 
 export interface FishToolCallbacks {
   onRemember?: (payload: { content: string; category: MemoryCategory }) => void
@@ -28,6 +29,7 @@ export interface FishToolCallbacks {
     emoji: string
   }) => void
   onExpression?: (expression: ExpressionId) => void
+  onWebSearch?: (label: string) => void
 }
 
 export interface TokenUsage {
@@ -41,6 +43,8 @@ export interface StreamFishOptions {
   personality: PersonalityConfig
   vitals: FishVitals
   memories: MemoryItem[]
+  coreMemories?: MemoryItem[]
+  recalledMemories?: MemoryItem[]
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
   life?: FishLifeState
@@ -70,7 +74,7 @@ interface ToolSpec {
 const FISH_TOOLS: ToolSpec[] = [
   {
     name: 'remember_about_user',
-    description: '把使用者剛透露的長期個人資訊、喜好、習慣、目標或雷點記進你的觀察小本本。',
+    description: '把使用者剛親口透露的長期個人資訊、喜好、習慣、目標或雷點記進你的觀察小本本。',
     parameters: {
       type: 'object',
       properties: {
@@ -82,6 +86,35 @@ const FISH_TOOLS: ToolSpec[] = [
         },
       },
       required: ['content', 'category'],
+    },
+  },
+  {
+    name: 'search_web',
+    description: '即時上網搜尋維基百科與公開知識，查詢特定人物、作品、科技名詞、歷史或冷知識。',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: '精簡明確的搜尋關鍵字，例如「葬送的芙莉蓮」「量子運算」「北港朝天宮」',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'fetch_live_news',
+    description: '讀取今日即時世界焦點或科技圈熱門新聞標題，適合聊最新時事或主動分享今天的新鮮話題。',
+    parameters: {
+      type: 'object',
+      properties: {
+        topic: {
+          type: 'string',
+          description: '新聞主題類型：world（國際焦點）或 tech（科技新知）',
+          enum: ['world', 'tech'],
+        },
+      },
+      required: [],
     },
   },
   {
@@ -148,11 +181,11 @@ const VALID_WISH_CATS: WishCategory[] = [
   'companion',
 ]
 
-function executeTool(
+async function executeTool(
   name: string,
   args: Record<string, unknown>,
   callbacks?: FishToolCallbacks
-): string {
+): Promise<string> {
   if (name === 'remember_about_user') {
     const content = typeof args.content === 'string' ? args.content.trim() : ''
     const rawCat = typeof args.category === 'string' ? args.category : 'preference'
@@ -164,6 +197,19 @@ function executeTool(
       return `已記住：${content}`
     }
     return '略過空白記憶'
+  }
+
+  if (name === 'search_web') {
+    const query = typeof args.query === 'string' ? args.query.trim() : ''
+    if (!query) return '請提供搜尋關鍵字'
+    callbacks?.onWebSearch?.(`上網查詢「${query}」`)
+    return searchWebLive(query)
+  }
+
+  if (name === 'fetch_live_news') {
+    const topic = args.topic === 'tech' ? 'tech' : 'world'
+    callbacks?.onWebSearch?.(topic === 'tech' ? '瀏覽今日科技新知' : '瀏覽今日世界新聞')
+    return fetchLiveWorldNewsForChat(topic)
   }
 
   if (name === 'give_user_nickname') {
@@ -424,11 +470,16 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
     }
 
     if (pendingCalls.length === 0 || emittedText) {
-      for (const call of pendingCalls) {
-        executeTool(call.name, call.args, tools)
-      }
+      await Promise.all(pendingCalls.map((call) => executeTool(call.name, call.args, tools)))
       return
     }
+
+    const toolResults = await Promise.all(
+      pendingCalls.map(async (c) => ({
+        call: c,
+        result: await executeTool(c.name, c.args, tools),
+      }))
+    )
 
     contents.push({
       role: 'model',
@@ -439,11 +490,11 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
     })
     contents.push({
       role: 'user',
-      parts: pendingCalls.map((c) => ({
+      parts: toolResults.map(({ call: c, result }) => ({
         functionResponse: {
           ...(c.id ? { id: c.id } : {}),
           name: c.name,
-          response: { result: executeTool(c.name, c.args, tools) },
+          response: { result },
         },
       })),
     })
@@ -587,7 +638,7 @@ async function streamOpenAiCompatible(
       for (const tc of pendingCalls) {
         try {
           const parsed = JSON.parse(tc.args) as Record<string, unknown>
-          executeTool(tc.name, parsed, tools)
+          await executeTool(tc.name, parsed, tools)
         } catch {
           // ignore malformed args
         }
@@ -609,7 +660,7 @@ async function streamOpenAiCompatible(
       let result = '工具參數解析失敗'
       try {
         const parsed = JSON.parse(tc.args) as Record<string, unknown>
-        result = executeTool(tc.name, parsed, tools)
+        result = await executeTool(tc.name, parsed, tools)
       } catch {
         // fallback error result
       }
@@ -755,11 +806,16 @@ async function streamClaude(options: StreamFishOptions, systemPrompt: string): P
       .filter((tb) => tb.name.length > 0)
 
     if (pendingTools.length === 0 || emittedText) {
-      for (const tb of pendingTools) {
-        executeTool(tb.name, tb.input, tools)
-      }
+      await Promise.all(pendingTools.map((tb) => executeTool(tb.name, tb.input, tools)))
       return
     }
+
+    const claudeToolResults = await Promise.all(
+      pendingTools.map(async (tb) => ({
+        id: tb.id,
+        content: await executeTool(tb.name, tb.input, tools),
+      }))
+    )
 
     const assistantBlocks: Array<Record<string, unknown>> = []
     if (assistantText) {
@@ -776,10 +832,10 @@ async function streamClaude(options: StreamFishOptions, systemPrompt: string): P
     loopMessages.push({ role: 'assistant', content: assistantBlocks })
     loopMessages.push({
       role: 'user',
-      content: pendingTools.map((tb) => ({
+      content: claudeToolResults.map((res) => ({
         type: 'tool_result',
-        tool_use_id: tb.id,
-        content: executeTool(tb.name, tb.input, tools),
+        tool_use_id: res.id,
+        content: res.content,
       })),
     })
   }
@@ -860,6 +916,8 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       personality: options.personality,
       vitals: options.vitals,
       memories: options.memories,
+      coreMemories: options.coreMemories,
+      recalledMemories: options.recalledMemories,
       nicknames: options.nicknames,
       sleepSessions: options.sleepSessions,
       life: options.life,

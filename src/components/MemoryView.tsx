@@ -1,6 +1,7 @@
-import { Copy, Download, Pin, Plus, Trash2, Upload } from 'lucide-react'
+import { Brain, Copy, Database, Download, Pin, Plus, Sparkles, Star, Trash2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { getRelationshipStage, getWeightStage } from '../services/fishEngine'
+import type { StorageDiagnostics } from '../services/storage'
 import type { FishVitals, MemoryCategory, MemoryItem, NicknameRecord } from '../types/fish'
 import { formatRelativeTime } from '../utils/tokens'
 
@@ -9,8 +10,12 @@ interface MemoryViewProps {
   vitals: FishVitals
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
+  storageStats: StorageDiagnostics
+  isBackfillingVectors?: boolean
   onAddMemory: (content: string, category: MemoryCategory) => void
   onDeleteMemory: (id: string) => void
+  onToggleMemoryTier: (id: string) => void
+  onBackfillVectors: () => void
   onPinNickname: (id: string) => void
   onDeleteNickname: (id: string) => void
   onAddNickname: (nickname: string, reason: string) => void
@@ -34,8 +39,12 @@ export function MemoryView({
   vitals,
   memories,
   nicknames,
+  storageStats,
+  isBackfillingVectors = false,
   onAddMemory,
   onDeleteMemory,
+  onToggleMemoryTier,
+  onBackfillVectors,
   onPinNickname,
   onDeleteNickname,
   onAddNickname,
@@ -46,7 +55,7 @@ export function MemoryView({
 }: MemoryViewProps) {
   const [newMemText, setNewMemText] = useState('')
   const [newMemCat, setNewMemCat] = useState<MemoryCategory>('preference')
-  const [filterCat, setFilterCat] = useState<MemoryCategory | 'all'>('all')
+  const [filterCat, setFilterCat] = useState<MemoryCategory | 'all' | 'core' | 'archival'>('all')
   const [newNick, setNewNick] = useState('')
   const [mountNow] = useState(() => Date.now())
   const importRef = useRef<HTMLInputElement>(null)
@@ -56,7 +65,13 @@ export function MemoryView({
   const daysTogether = Math.max(1, Math.floor((mountNow - vitals.firstMetAt) / 86_400_000) + 1)
 
   const filteredMemories =
-    filterCat === 'all' ? memories : memories.filter((m) => m.category === filterCat)
+    filterCat === 'all'
+      ? memories
+      : filterCat === 'core'
+        ? memories.filter((m) => (m.tier ?? 'core') === 'core')
+        : filterCat === 'archival'
+          ? memories.filter((m) => m.tier === 'archival')
+          : memories.filter((m) => m.category === filterCat)
 
   const handleAddMemory = (e: React.FormEvent) => {
     e.preventDefault()
@@ -204,14 +219,39 @@ export function MemoryView({
 
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">📓 魚片觀察小本本（從零累積）</h2>
+          <h2 className="card-title">
+            <Brain size={16} /> 海馬體記憶庫（語義聯想＋分層）
+          </h2>
           <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
             {filteredMemories.length} / {memories.length}
           </span>
         </div>
         <p className="card-desc">
-          每輪聊天後，大肥魚會在背景悄悄把你透露的喜好、習慣與故事寫進這裡，也會直接影響下次對話！
+          <strong>⭐ 核心記憶</strong>會常駐在腦中；<strong>📦 封存記憶</strong>
+          會在聊到相關話題時靠海馬體語義向量即時喚醒（常被喚醒還會自動升格成核心記憶！）。
         </p>
+
+        <div className="chip-row" style={{ marginBottom: 10 }}>
+          <span className="nick-chip" style={{ fontSize: 11.5 }}>
+            <Database size={12} /> {storageStats.engine}（{storageStats.approxKb} KB）
+          </span>
+          <span className="nick-chip" style={{ fontSize: 11.5 }}>
+            ⭐ 核心 {storageStats.coreCount} · 📦 封存 {storageStats.archivalCount}
+          </span>
+          <span className="nick-chip" style={{ fontSize: 11.5 }}>
+            <Sparkles size={12} /> 語義向量 {storageStats.vectorizedCount}/{storageStats.memoryCount}
+          </span>
+          {storageStats.vectorizedCount < storageStats.memoryCount && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={isBackfillingVectors}
+              onClick={onBackfillVectors}
+            >
+              {isBackfillingVectors ? '建立語義索引中…' : '⚡ 補齊語義索引'}
+            </button>
+          )}
+        </div>
 
         <div className="chip-row" style={{ marginBottom: 12 }}>
           <button
@@ -220,6 +260,20 @@ export function MemoryView({
             onClick={() => setFilterCat('all')}
           >
             全部
+          </button>
+          <button
+            type="button"
+            className={`expr-pill ${filterCat === 'core' ? 'active' : ''}`}
+            onClick={() => setFilterCat('core')}
+          >
+            ⭐ 核心 ({storageStats.coreCount})
+          </button>
+          <button
+            type="button"
+            className={`expr-pill ${filterCat === 'archival' ? 'active' : ''}`}
+            onClick={() => setFilterCat('archival')}
+          >
+            📦 封存 ({storageStats.archivalCount})
           </button>
           {(Object.keys(CATEGORY_LABELS) as MemoryCategory[]).map((cat) => (
             <button
@@ -273,42 +327,88 @@ export function MemoryView({
               borderRadius: 12,
             }}
           >
-            目前還是空白的一頁 ✨ 回去「互動」跟她隨便聊幾句，看她怎麼從零開始記住你！
+            目前這個分類還是空白的一頁 ✨ 回去「寵物」跟她隨便聊幾句，看她怎麼從零開始記住你！
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {filteredMemories.map((m) => (
-              <div key={m.id} className="memory-item">
-                <div>
-                  <span className="memory-cat-tag">{CATEGORY_LABELS[m.category]}</span>
-                  <div style={{ fontSize: 13.5 }}>{m.content}</div>
-                  <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 3 }}>
-                    {m.source === 'manual' ? '手動寫入' : '聊天悄悄記下'} ·{' '}
-                    {formatRelativeTime(m.createdAt)}
+            {filteredMemories.map((m) => {
+              const isCore = (m.tier ?? 'core') === 'core'
+              const hasVec = Array.isArray(m.embedding) && m.embedding.length > 0
+              return (
+                <div key={m.id} className="memory-item">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginBottom: 3 }}>
+                      <span className="memory-cat-tag">{CATEGORY_LABELS[m.category]}</span>
+                      <span
+                        className="memory-cat-tag"
+                        style={{
+                          background: isCore ? 'rgba(245, 158, 11, 0.16)' : 'var(--bg-surface)',
+                          color: isCore ? 'var(--rice)' : 'var(--ink-muted)',
+                        }}
+                      >
+                        {isCore ? '⭐ 核心' : '📦 封存'}
+                      </span>
+                      {hasVec && (
+                        <span
+                          className="memory-cat-tag"
+                          style={{ background: 'var(--whale-soft)', color: 'var(--whale)' }}
+                          title={m.embeddingModel ? `向量模型：${m.embeddingModel}` : '已建立 256 維語義向量'}
+                        >
+                          🧬 語義
+                        </span>
+                      )}
+                      {(m.recallCount ?? 0) > 0 && (
+                        <span style={{ fontSize: 10.5, color: 'var(--pink)', fontWeight: 700 }}>
+                          喚醒 {m.recallCount} 次
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 13.5 }}>{m.content}</div>
+                    <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 3 }}>
+                      {m.source === 'manual' ? '手動寫入' : '聊天悄悄記下'} ·{' '}
+                      {formatRelativeTime(m.createdAt)}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{
+                        width: 28,
+                        height: 28,
+                        color: isCore ? 'var(--rice)' : 'var(--ink-muted)',
+                      }}
+                      onClick={() => onToggleMemoryTier(m.id)}
+                      title={isCore ? '改為封存（聊到相關話題再喚醒）' : '釘選為核心記憶（常駐腦中）'}
+                      aria-label="切換核心或封存層級"
+                    >
+                      <Star size={13} fill={isCore ? 'currentColor' : 'none'} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      onClick={() => onDeleteMemory(m.id)}
+                      aria-label="刪除記憶"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  style={{ width: 28, height: 28, flexShrink: 0 }}
-                  onClick={() => onDeleteMemory(m.id)}
-                  aria-label="刪除記憶"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>
 
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">💾 匯出與跨裝置備份</h2>
+          <h2 className="card-title">💾 匯出與跨裝置備份（{storageStats.engine}）</h2>
         </div>
         <p className="card-desc">
-          純前端本機隱私儲存。匯出時會自動儲存到手機「下載／AiboFatFish」資料夾並彈出分享選單（已自動移除
-          API Key 保護隱私，還原時會保留本機既有金鑰）。
+          已升級 <strong>IndexedDB 大容量本機儲存</strong>（可保存 {storageStats.messageCount}/600
+          則含圖對話與全量語義向量）。匯出時會存至手機「下載／AiboFatFish」並彈出分享選單（自動移除
+          API Key 保護隱私）。
         </p>
         <div className="chip-row">
           <button type="button" className="btn sm" onClick={onExportMarkdown}>

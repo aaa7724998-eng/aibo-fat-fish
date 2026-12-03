@@ -69,6 +69,8 @@ export function buildFishSystemPrompt(params: {
   personality: PersonalityConfig
   vitals: FishVitals
   memories: MemoryItem[]
+  coreMemories?: MemoryItem[]
+  recalledMemories?: MemoryItem[]
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
   life?: FishLifeState
@@ -81,6 +83,8 @@ export function buildFishSystemPrompt(params: {
     personality,
     vitals,
     memories,
+    coreMemories,
+    recalledMemories,
     nicknames,
     sleepSessions = [],
     life,
@@ -102,13 +106,24 @@ export function buildFishSystemPrompt(params: {
   const latestNick = nicknames[0]?.nickname
   const activeCallsign = pinnedNick || personality.userCallsign.trim() || latestNick || '魚片'
 
-  const memoryBlock =
-    memories.length === 0
-      ? '（目前完全空白！你才剛認識對方，對對方的一切都充滿好奇。可以順著聊天自然地認識對方、慢慢把對方分享的事記在心裡。）'
-      : memories
-          .slice(0, 28)
-          .map((m) => `- [${m.category}] ${m.content}`)
-          .join('\n')
+  const effectiveCore =
+    coreMemories !== undefined ? coreMemories : memories.slice(0, 14)
+  const effectiveRecalled = recalledMemories ?? []
+
+  let memoryBlock: string
+  if (memories.length === 0) {
+    memoryBlock =
+      '（目前完全空白！你才剛認識對方，對對方的一切都充滿好奇。可以順著聊天自然地認識對方、慢慢把對方分享的事記在心裡。）'
+  } else {
+    const coreLines = effectiveCore.map((m) => `- [${m.category}] ${m.content}`).join('\n')
+    const recalledSection =
+      effectiveRecalled.length > 0
+        ? `\n【海馬體本輪語義聯想喚醒的相關記憶】\n${effectiveRecalled
+            .map((m) => `- [${m.category}] ${m.content}`)
+            .join('\n')}`
+        : ''
+    memoryBlock = `${coreLines || '（尚無核心記憶）'}${recalledSection}`
+  }
 
   const nicknameBlock =
     nicknames.length > 0
@@ -130,6 +145,8 @@ export function buildFishSystemPrompt(params: {
   const toolInstruction = allowTools
     ? `【可用工具】
 - 當對方親口透露了值得長期記住的個人資訊（名字、喜好、生活習慣、近期目標、雷點或重要事件），可呼叫 remember_about_user 記進你的小本本。
+- 當對方問起最新知識、特定作品／人物／冷知識、或你想查證某個主題時，可呼叫 search_web 即時上網查詢。
+- 當對方問今天世界或科技圈發生什麼新鮮事，或你想主動分享今日話題時，可呼叫 fetch_live_news 瀏覽最新動態。
 - 當你靈機一動想幫對方取一個可愛或好笑的專屬外號時，可呼叫 give_user_nickname。
 - 當聊天過程中你萌生「要是我也能做到某個新功能就好了！」的想法（或是對方問你想要什麼新能力時），可呼叫 make_feature_wish 把你的願望寫進「願望清單」，讓主人以後更新程式幫你實作！
 - 依當下情緒變化呼叫 set_expression 切換你的 Live2D 表情（default / 3clever / 4OAO / 5QAQ / 6i gi a ri / 7keyboard / 1desk / 2mic）。`
@@ -190,7 +207,7 @@ ${avoid}
 
 ${customBlock}
 
-【觀察小本本（你目前真正認識的對方）】
+【核心長期記憶（海馬體小本本）】
 ${memoryBlock}
 你偷偷幫對方取過的外號：${nicknameBlock}
 

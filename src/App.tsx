@@ -63,14 +63,23 @@ import {
   sendTestFishNotification,
 } from './services/nativeBridge'
 import { exportNativeOrWebTextFile } from './services/backgroundBridge'
+import {
+  inferDefaultImportance,
+  inferDefaultMemoryTier,
+  recallMemoriesForTurn,
+  reinforceRecalledMemories,
+  toggleMemoryTier,
+} from './services/hippocampusMemory'
 import { buildFishSystemPrompt } from './services/promptBuilder'
 import { runRealEntertainmentByKind } from './services/realEntertainment'
 import {
   createInitialState,
   exportMemoriesToMarkdown,
+  getStorageDiagnostics,
   parseImportedBackup,
   serializeBackupForExport,
 } from './services/storage'
+import { embedText, getAvailableEmbeddingProvider } from './services/vectorMemory'
 import {
   fetchPhoneWeather,
   getWeatherFishReminder,
@@ -129,6 +138,7 @@ export default function App() {
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
   const [isReplanningLife, setIsReplanningLife] = useState(false)
   const [isGeneratingWish, setIsGeneratingWish] = useState(false)
+  const [isBackfillingVectors, setIsBackfillingVectors] = useState(false)
   const [isSyncingSleep, setIsSyncingSleep] = useState(false)
   const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
   const [stageBubble, setStageBubble] = useState('')
@@ -336,21 +346,29 @@ export default function App() {
     (content: string, category: MemoryCategory, source: 'auto' | 'tool' | 'manual') => {
       const clean = content.trim()
       if (!clean) return
+      const newId = uid('mem')
+      let created = false
+
       setState((prev) => {
         const dup = prev.memories.some(
           (m) => m.content.includes(clean) || clean.includes(m.content)
         )
         if (dup) return prev
+        created = true
         const now = Date.now()
+        const coreCount = prev.memories.filter((m) => (m.tier ?? 'core') === 'core').length
         return {
           ...prev,
           memories: [
             {
-              id: uid('mem'),
+              id: newId,
               content: clean,
               category,
               confidence: source === 'manual' ? 1 : 0.85,
               source,
+              tier: inferDefaultMemoryTier(category, source, coreCount),
+              importance: inferDefaultImportance(category, source),
+              recallCount: 0,
               createdAt: now,
               updatedAt: now,
             },
@@ -358,9 +376,77 @@ export default function App() {
           ],
         }
       })
+
+      // Quietly compute 256-dim semantic vector in the background for Hippocampus recall
+      window.setTimeout(() => {
+        if (!created) return
+        const snap = stateRef.current
+        if (!getAvailableEmbeddingProvider(snap.settings)) return
+        void embedText(clean, snap.settings, 'document').then((emb) => {
+          if (!emb?.vector) return
+          setState((prev) => ({
+            ...prev,
+            memories: prev.memories.map((m) =>
+              m.id === newId ? { ...m, embedding: emb.vector, embeddingModel: emb.model } : m
+            ),
+          }))
+        })
+      }, 150)
     },
     []
   )
+
+  const handleToggleMemoryTier = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        memories: toggleMemoryTier(prev.memories, id),
+      }))
+      showToast('🧠 已切換該記憶的「核心／封存」分層')
+    },
+    [showToast]
+  )
+
+  const handleBackfillVectors = useCallback(async () => {
+    if (isBackfillingVectors) return
+    const snap = stateRef.current
+    if (!getAvailableEmbeddingProvider(snap.settings)) {
+      showToast('請先在設定頁填入 Gemini 或 OpenAI API Key 即可建立 256 維語義索引！')
+      return
+    }
+    const missing = snap.memories.filter(
+      (m) => !Array.isArray(m.embedding) || m.embedding.length === 0
+    )
+    if (missing.length === 0) {
+      showToast('🧬 所有記憶都已建立海馬體語義向量囉！')
+      return
+    }
+    setIsBackfillingVectors(true)
+    let okCount = 0
+    try {
+      for (const mem of missing) {
+        const emb = await embedText(mem.content, stateRef.current.settings, 'document')
+        if (emb?.vector) {
+          okCount++
+          setState((prev) => ({
+            ...prev,
+            memories: prev.memories.map((item) =>
+              item.id === mem.id
+                ? { ...item, embedding: emb.vector, embeddingModel: emb.model }
+                : item
+            ),
+          }))
+        }
+      }
+      showToast(
+        okCount > 0
+          ? `🧬 已為 ${okCount} 條記憶建立海馬體語義向量並存進 IndexedDB！`
+          : '暫時無法連線建立向量，海馬體仍會自動使用本地語義檢索。'
+      )
+    } finally {
+      setIsBackfillingVectors(false)
+    }
+  }, [isBackfillingVectors, showToast])
 
   const addNicknameItem = useCallback((nickname: string, reason: string, pin = false) => {
     const clean = nickname.trim()
@@ -634,11 +720,15 @@ export default function App() {
       let toolWishAdded = ''
 
       try {
+        const recall = await recallMemoriesForTurn(snap.memories, userMsg.content, snap.settings)
+
         await streamFishReply({
           settings: snap.settings,
           personality: snap.personality,
           vitals: snap.vitals,
           memories: snap.memories,
+          coreMemories: recall.coreMemories,
+          recalledMemories: recall.recalledMemories,
           nicknames: snap.nicknames,
           sleepSessions: snap.sleep.sessions,
           life: snap.life,
@@ -706,6 +796,9 @@ export default function App() {
             onExpression: (expr) => {
               setState((prev) => ({ ...prev, activeExpression: expr }))
             },
+            onWebSearch: (label) => {
+              showToast(`🌐 ${snap.personality.fishName} 正在${label}…`)
+            },
           },
         })
 
@@ -731,6 +824,10 @@ export default function App() {
           return {
             ...prev,
             vitals: nextVitals,
+            memories:
+              recall.recalledIds.length > 0
+                ? reinforceRecalledMemories(prev.memories, recall.recalledIds)
+                : prev.memories,
             messages: prev.messages.map((m) =>
               m.id === assistantId
                 ? {
@@ -1705,9 +1802,11 @@ export default function App() {
             vitals={state.vitals}
             memories={state.memories}
             nicknames={state.nicknames}
+            storageStats={getStorageDiagnostics(state)}
+            isBackfillingVectors={isBackfillingVectors}
             onAddMemory={(content, cat) => {
               addMemoryItem(content, cat, 'manual')
-              showToast('📓 已寫入小本本')
+              showToast('📓 已寫入海馬體小本本')
             }}
             onDeleteMemory={(id) =>
               setState((prev) => ({
@@ -1715,6 +1814,8 @@ export default function App() {
                 memories: prev.memories.filter((m) => m.id !== id),
               }))
             }
+            onToggleMemoryTier={handleToggleMemoryTier}
+            onBackfillVectors={() => void handleBackfillVectors()}
             onPinNickname={(id) =>
               setState((prev) => ({
                 ...prev,

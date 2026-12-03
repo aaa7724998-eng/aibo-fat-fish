@@ -19,6 +19,7 @@ import {
   loadPersistedState,
   savePersistedState,
 } from '../services/storage'
+import { embedText, getAvailableEmbeddingProvider } from '../services/vectorMemory'
 import type { AppPersistedState } from '../types/fish'
 
 interface UseFishPersistenceParams {
@@ -184,6 +185,43 @@ export function useFishPersistence({
       return () => mq.removeEventListener('change', apply)
     }
   }, [state.settings.theme])
+
+  // Quiet background Hippocampus semantic vector backfill (runs gently after boot)
+  useEffect(() => {
+    if (!hydrated) return
+    let cancelled = false
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const snap = stateRef.current
+        if (!getAvailableEmbeddingProvider(snap.settings)) return
+        const missing = snap.memories
+          .filter((m) => !Array.isArray(m.embedding) || m.embedding.length === 0)
+          .slice(0, 8)
+        for (const mem of missing) {
+          if (cancelled) return
+          const emb = await embedText(mem.content, stateRef.current.settings, 'document')
+          if (cancelled) return
+          if (emb?.vector) {
+            setState((prev) => ({
+              ...prev,
+              memories: prev.memories.map((item) =>
+                item.id === mem.id
+                  ? { ...item, embedding: emb.vector, embeddingModel: emb.model }
+                  : item
+              ),
+            }))
+          }
+          await new Promise((r) => window.setTimeout(r, 700))
+        }
+      })()
+    }, 3200)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [hydrated, setState, stateRef])
 
   return {
     state,

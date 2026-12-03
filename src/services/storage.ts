@@ -2,6 +2,7 @@ import { DEFAULT_PERSONALITY } from '../config/presets'
 import { DEFAULT_SETTINGS } from '../config/providers'
 import type { AppPersistedState, AppSettings, MemoryItem, ProviderId } from '../types/fish'
 import { createInitialVitals } from './fishEngine'
+import { normalizeMemoryItem } from './hippocampusMemory'
 import { createInitialHydrationState, ensureHydrationToday } from './hydrationService'
 import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
 import { createInitialWeatherState } from './weatherService'
@@ -140,7 +141,9 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
     weather: mergedWeather,
     hydration: mergedHydration,
     wishes: Array.isArray(raw.wishes) ? raw.wishes : createStarterWishes(),
-    memories: Array.isArray(raw.memories) ? raw.memories : [],
+    memories: Array.isArray(raw.memories)
+      ? raw.memories.map((m, idx) => normalizeMemoryItem(m, idx))
+      : [],
     nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
     messages: Array.isArray(raw.messages) ? raw.messages : [],
     moments: Array.isArray(raw.moments) ? raw.moments : [],
@@ -149,8 +152,12 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
   }
 }
 
+export function isIndexedDbAvailable(): boolean {
+  return typeof indexedDB !== 'undefined'
+}
+
 function openDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
+  if (!isIndexedDbAvailable()) return Promise.resolve(null)
   return new Promise((resolve) => {
     try {
       const req = indexedDB.open(DB_NAME, 1)
@@ -182,13 +189,17 @@ export async function loadPersistedState(): Promise<AppPersistedState> {
         resolve(null)
       }
     })
+    db.close()
     if (idbData) return mergeWithDefaults(idbData)
   }
 
   try {
     const raw = localStorage.getItem(FALLBACK_LS_KEY)
     if (raw) {
-      return mergeWithDefaults(JSON.parse(raw) as Partial<AppPersistedState>)
+      const migrated = mergeWithDefaults(JSON.parse(raw) as Partial<AppPersistedState>)
+      // One-time seamless migration from legacy localStorage into high-capacity IndexedDB
+      void savePersistedState(migrated)
+      return migrated
     }
   } catch {
     // ignore corrupted localStorage
@@ -198,38 +209,88 @@ export async function loadPersistedState(): Promise<AppPersistedState> {
 }
 
 export async function savePersistedState(state: AppPersistedState): Promise<void> {
-  // Strip transient streaming flags before saving
+  // High-capacity IndexedDB keeps up to 600 messages (with full images) & all 256-dim semantic vectors
   const clean: AppPersistedState = {
     ...state,
-    messages: state.messages.slice(-160).map((m) => ({ ...m, isStreaming: false })),
+    messages: state.messages.slice(-600).map((m) => ({ ...m, isStreaming: false })),
   }
 
+  let savedToIdb = false
   const db = await openDb()
   if (db) {
-    await new Promise<void>((resolve) => {
+    savedToIdb = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(STORE_NAME, 'readwrite')
         tx.objectStore(STORE_NAME).put(clean, STATE_KEY)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => resolve()
+        tx.oncomplete = () => resolve(true)
+        tx.onerror = () => resolve(false)
       } catch {
-        resolve()
+        resolve(false)
       }
     })
+    db.close()
   }
 
+  // Keep a compact emergency backup in localStorage (stripped of heavy images, SVGs & float vectors)
+  // so localStorage never hits the ~5MB browser quota ceiling even with hundreds of photos & vectors
   try {
-    // Lightweight fallback copy (strip large image base64 if needed)
     const lite: AppPersistedState = {
       ...clean,
-      messages: clean.messages.slice(-60).map((m) => ({
+      memories: clean.memories.map((m) => ({
+        ...m,
+        embedding: undefined,
+      })),
+      life: {
+        ...clean.life,
+        artifacts: (clean.life.artifacts ?? []).slice(0, 12).map((a) => ({
+          ...a,
+          svgMarkup: undefined,
+        })),
+      },
+      messages: clean.messages.slice(savedToIdb ? -30 : -60).map((m) => ({
         ...m,
         images: undefined,
       })),
     }
     localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(lite))
   } catch {
-    // ignore quota errors
+    // ignore quota errors when IndexedDB is primary
+  }
+}
+
+export interface StorageDiagnostics {
+  engine: 'IndexedDB' | 'localStorage'
+  memoryCount: number
+  coreCount: number
+  archivalCount: number
+  vectorizedCount: number
+  messageCount: number
+  approxKb: number
+}
+
+export function getStorageDiagnostics(state: AppPersistedState): StorageDiagnostics {
+  const normalized = state.memories.map((m, idx) => normalizeMemoryItem(m, idx))
+  const coreCount = normalized.filter((m) => m.tier === 'core').length
+  const archivalCount = normalized.length - coreCount
+  const vectorizedCount = normalized.filter(
+    (m) => Array.isArray(m.embedding) && m.embedding.length > 0
+  ).length
+
+  let approxBytes = 0
+  try {
+    approxBytes = JSON.stringify(state).length
+  } catch {
+    approxBytes = 0
+  }
+
+  return {
+    engine: isIndexedDbAvailable() ? 'IndexedDB' : 'localStorage',
+    memoryCount: normalized.length,
+    coreCount,
+    archivalCount,
+    vectorizedCount,
+    messageCount: state.messages.length,
+    approxKb: Math.max(1, Math.round(approxBytes / 1024)),
   }
 }
 
@@ -266,7 +327,8 @@ export function exportMemoriesToMarkdown(
     if (!list || list.length === 0) continue
     lines.push(`## ${label}`)
     for (const item of list) {
-      lines.push(`- ${item.content}`)
+      const tierTag = item.tier === 'core' ? '⭐ ' : ''
+      lines.push(`- ${tierTag}${item.content}`)
     }
     lines.push('')
   }
@@ -281,6 +343,12 @@ export function serializeBackupForExport(
   options: { includeApiKeys?: boolean } = {}
 ): string {
   const cloned = structuredClone(state)
+  // Keep backup JSON crisp & human-readable; 256-dim semantic vectors auto-rebuild after import
+  cloned.memories = cloned.memories.map((m) => ({
+    ...m,
+    embedding: undefined,
+    embeddingModel: undefined,
+  }))
   if (!options.includeApiKeys) {
     for (const pid of PROVIDER_IDS) {
       if (cloned.settings.providers[pid]) {
