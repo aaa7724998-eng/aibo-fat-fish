@@ -62,6 +62,7 @@ import {
   scheduleDailyFishNotifications,
   sendTestFishNotification,
 } from './services/nativeBridge'
+import { exportNativeOrWebTextFile } from './services/backgroundBridge'
 import { buildFishSystemPrompt } from './services/promptBuilder'
 import { runRealEntertainmentByKind } from './services/realEntertainment'
 import {
@@ -98,14 +99,19 @@ import { uid } from './utils/id'
 import { parseInnerOs } from './utils/innerOs'
 import { estimateTokens } from './utils/tokens'
 
-function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type: mime })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
+async function copyTextWithFallback(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+  }
 }
 
 export default function App() {
@@ -1705,16 +1711,30 @@ export default function App() {
                 state.memories,
                 state.nicknames.map((n) => n.nickname)
               )
-              downloadTextFile('MEMORY.md', md, 'text/markdown;charset=utf-8')
-              showToast('已匯出 MEMORY.md')
+              void exportNativeOrWebTextFile('MEMORY.md', md, 'text/markdown;charset=utf-8', true)
+                .then((res) => {
+                  showToast(`✅ 已匯出至 ${res.savedPath}`)
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : '匯出 MEMORY.md 失敗')
+                })
             }}
             onExportJson={() => {
-              downloadTextFile(
-                `aibo-fat-fish-backup-${new Date().toISOString().slice(0, 10)}.json`,
-                serializeBackupForExport(state),
-                'application/json;charset=utf-8'
-              )
-              showToast('已匯出備份 JSON（已自動移除 API Key 保護隱私）')
+              const filename = `aibo-fat-fish-backup-${new Date().toISOString().slice(0, 10)}.json`
+              const payload = serializeBackupForExport(state)
+              void exportNativeOrWebTextFile(filename, payload, 'application/json;charset=utf-8', true)
+                .then((res) => {
+                  showToast(`✅ 已存至 ${res.savedPath}（已移除 API Key）`)
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : '匯出備份 JSON 失敗')
+                })
+            }}
+            onCopyJson={() => {
+              const payload = serializeBackupForExport(state)
+              void copyTextWithFallback(payload).then(() => {
+                showToast('📋 已複製完整備份 JSON（已移除 API Key），可直接貼上分享！')
+              })
             }}
             onImportJson={(raw) => {
               try {

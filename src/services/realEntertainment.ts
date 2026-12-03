@@ -12,6 +12,7 @@ import type {
 } from '../types/fish'
 import { uid } from '../utils/id'
 import { generateSingleText } from './aiClient'
+import { exportNativeOrWebTextFile } from './backgroundBridge'
 import { buildPersonalityDirectives } from './promptBuilder'
 
 export interface RealEntertainmentContext {
@@ -554,13 +555,8 @@ export async function createRealArtworkArtifact(
 
 export function downloadArtifactSvg(title: string, svgMarkup: string): void {
   const safeName = title.replace(/[《》\s/\\:*?"<>|]/g, '') || 'aibo-art'
-  const blob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${safeName}-${Date.now().toString().slice(-4)}.svg`
-  a.click()
-  URL.revokeObjectURL(url)
+  const filename = `${safeName}-${Date.now().toString().slice(-4)}.svg`
+  void exportNativeOrWebTextFile(filename, svgMarkup, 'image/svg+xml;charset=utf-8', true)
 }
 
 /**

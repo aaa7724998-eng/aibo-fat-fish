@@ -1,10 +1,15 @@
 package com.aibofatfish.app
 
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -17,6 +22,8 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.io.File
+import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
@@ -221,6 +228,97 @@ class FishBackgroundPlugin : Plugin() {
             .build()
         WorkManager.getInstance(context).enqueue(req)
         call.resolve(JSObject().put("queued", true))
+    }
+
+    @PluginMethod
+    fun exportTextFile(call: PluginCall) {
+        val rawName = (call.getString("filename") ?: "aibo-backup.json").trim()
+        val safeName = rawName.replace(Regex("[^a-zA-Z0-9._\\-\\u4e00-\\u9fff]"), "_")
+            .ifBlank { "aibo-backup.json" }
+        val content = call.getString("content") ?: ""
+        val mimeType = (call.getString("mimeType") ?: "application/json")
+            .substringBefore(';')
+            .trim()
+            .ifBlank { "application/json" }
+        val shouldShare = call.getBoolean("share", true) ?: true
+
+        try {
+            val bytes = content.toByteArray(StandardCharsets.UTF_8)
+            var savedLabel = ""
+
+            // 1) Save to user-visible Downloads/AiboFatFish (no storage permission needed on Android 10+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                    put(
+                        MediaStore.Downloads.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/AiboFatFish"
+                    )
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    savedLabel = "下載 / AiboFatFish / $safeName"
+                }
+            } else {
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                if (dir != null) {
+                    if (!dir.exists()) dir.mkdirs()
+                    val outFile = File(dir, safeName)
+                    outFile.writeBytes(bytes)
+                    savedLabel = outFile.absolutePath
+                }
+            }
+
+            // 2) Write cache copy and launch Android native share chooser so user can send/upload immediately
+            var didShare = false
+            if (shouldShare) {
+                val exportDir = File(context.cacheDir, "exports")
+                if (!exportDir.exists()) exportDir.mkdirs()
+                val shareFile = File(exportDir, safeName)
+                shareFile.writeBytes(bytes)
+                val shareUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    shareFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    putExtra(Intent.EXTRA_SUBJECT, safeName)
+                    clipData = ClipData.newRawUri(safeName, shareUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(shareIntent, "儲存或分享 $safeName").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val hostActivity = activity
+                if (hostActivity != null) {
+                    hostActivity.startActivity(chooser)
+                } else {
+                    context.startActivity(chooser)
+                }
+                didShare = true
+            }
+
+            call.resolve(
+                JSObject()
+                    .put("savedPath", savedLabel.ifBlank { safeName })
+                    .put("shared", didShare)
+            )
+        } catch (e: Exception) {
+            call.reject("匯出檔案失敗：${e.message}")
+        }
     }
 
     private fun millisUntilHour(targetHour: Int, targetMinute: Int): Long {

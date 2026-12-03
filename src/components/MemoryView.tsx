@@ -1,4 +1,4 @@
-import { Download, Pin, Plus, Trash2, Upload } from 'lucide-react'
+import { Copy, Download, Pin, Plus, Trash2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { getRelationshipStage, getWeightStage } from '../services/fishEngine'
 import type { FishVitals, MemoryCategory, MemoryItem, NicknameRecord } from '../types/fish'
@@ -16,6 +16,7 @@ interface MemoryViewProps {
   onAddNickname: (nickname: string, reason: string) => void
   onExportMarkdown: () => void
   onExportJson: () => void
+  onCopyJson: () => void
   onImportJson: (raw: string) => void
 }
 
@@ -40,6 +41,7 @@ export function MemoryView({
   onAddNickname,
   onExportMarkdown,
   onExportJson,
+  onCopyJson,
   onImportJson,
 }: MemoryViewProps) {
   const [newMemText, setNewMemText] = useState('')
@@ -305,15 +307,18 @@ export function MemoryView({
           <h2 className="card-title">💾 匯出與跨裝置備份</h2>
         </div>
         <p className="card-desc">
-          純前端本機隱私儲存。換手機或想保存養成進度時，可一鍵匯出完整 JSON（自動移除 API Key
-          保護隱私，還原時會保留本機既有金鑰）或 Obsidian <code>MEMORY.md</code>。
+          純前端本機隱私儲存。匯出時會自動儲存到手機「下載／AiboFatFish」資料夾並彈出分享選單（已自動移除
+          API Key 保護隱私，還原時會保留本機既有金鑰）。
         </p>
         <div className="chip-row">
           <button type="button" className="btn sm" onClick={onExportMarkdown}>
             <Download size={14} /> 匯出 MEMORY.md
           </button>
-          <button type="button" className="btn sm" onClick={onExportJson}>
-            <Download size={14} /> 完整備份 JSON
+          <button type="button" className="btn primary sm" onClick={onExportJson}>
+            <Download size={14} /> 匯出備份 JSON
+          </button>
+          <button type="button" className="btn sm" onClick={onCopyJson}>
+            <Copy size={14} /> 複製 JSON
           </button>
           <button type="button" className="btn sm" onClick={() => importRef.current?.click()}>
             <Upload size={14} /> 匯入還原 JSON
@@ -321,7 +326,7 @@ export function MemoryView({
           <input
             ref={importRef}
             type="file"
-            accept="application/json"
+            accept="application/json,.json,text/plain"
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0]

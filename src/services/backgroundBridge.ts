@@ -52,6 +52,12 @@ interface FishBackgroundPluginInterface {
   }) => Promise<{ enabled: boolean }>
   triggerTestBackgroundAi: () => Promise<{ queued: boolean }>
   consumePendingOverlayActions: () => Promise<{ riceBowls: number; petCount: number }>
+  exportTextFile: (opts: {
+    filename: string
+    content: string
+    mimeType?: string
+    share?: boolean
+  }) => Promise<{ savedPath: string; shared: boolean }>
 }
 
 const FishBackground = registerPlugin<FishBackgroundPluginInterface>('FishBackground')
@@ -212,5 +218,39 @@ export async function consumePendingOverlayActions(): Promise<{
     }
   } catch {
     return { riceBowls: 0, petCount: 0 }
+  }
+}
+
+export async function exportNativeOrWebTextFile(
+  filename: string,
+  content: string,
+  mimeType = 'text/plain;charset=utf-8',
+  share = true
+): Promise<{ savedPath: string; shared: boolean; isNative: boolean }> {
+  if (Capacitor.isNativePlatform()) {
+    const res = await FishBackground.exportTextFile({
+      filename,
+      content,
+      mimeType,
+      share,
+    })
+    return {
+      savedPath: res.savedPath || filename,
+      shared: Boolean(res.shared),
+      isNative: true,
+    }
+  }
+
+  const blob = new Blob([content], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+  return {
+    savedPath: `下載資料夾 / ${filename}`,
+    shared: false,
+    isNative: false,
   }
 }
