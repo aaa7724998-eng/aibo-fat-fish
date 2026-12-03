@@ -303,6 +303,23 @@ export interface FishLifeState {
   totalCompletedActivities: number
 }
 
+export type WishCategory = 'appearance' | 'entertainment' | 'tool' | 'device' | 'companion'
+
+export type WishStatus = 'pending' | 'building' | 'fulfilled'
+
+export interface FishWish {
+  id: string
+  title: string
+  reason: string
+  innerOs?: string
+  category: WishCategory
+  emoji: string
+  status: WishStatus
+  source: 'chat' | 'ai' | 'starter' | 'manual'
+  createdAt: number
+  fulfilledAt?: number
+}
+
 export type NavTab = 'chat' | 'sleep' | 'moments' | 'memory' | 'lab'
 
 export interface AppPersistedState {
@@ -313,6 +330,7 @@ export interface AppPersistedState {
   vitals: FishVitals
   sleep: SleepState
   life: FishLifeState
+  wishes: FishWish[]
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
   messages: ChatMessage[]

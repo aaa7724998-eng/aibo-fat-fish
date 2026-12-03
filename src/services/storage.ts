@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../config/providers'
 import type { AppPersistedState, AppSettings, MemoryItem, ProviderId } from '../types/fish'
 import { createInitialVitals } from './fishEngine'
 import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
+import { createStarterWishes } from './wishEngine'
 
 const DB_NAME = 'aibo_fat_fish_db'
 const STORE_NAME = 'state'
@@ -25,6 +26,7 @@ export function createInitialState(): AppPersistedState {
       sessions: [],
     },
     life: createInitialLifeState(personality),
+    wishes: createStarterWishes(),
     memories: [],
     nicknames: [],
     messages: [],
@@ -95,6 +97,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
       sessions: Array.isArray(raw.sleep?.sessions) ? raw.sleep.sessions : [],
     },
     life: mergedLife,
+    wishes: Array.isArray(raw.wishes) ? raw.wishes : createStarterWishes(),
     memories: Array.isArray(raw.memories) ? raw.memories : [],
     nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
     messages: Array.isArray(raw.messages) ? raw.messages : [],

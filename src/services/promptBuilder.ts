@@ -1,6 +1,7 @@
 import type {
   FishLifeState,
   FishVitals,
+  FishWish,
   MemoryItem,
   NicknameRecord,
   PersonalityConfig,
@@ -9,6 +10,7 @@ import type {
 import { getRelationshipStage, getTimeSlotInfo, getWeightStage } from './fishEngine'
 import { summarizeSleepForPrompt } from './healthConnect'
 import { summarizeLifeForPrompt } from './lifeEngine'
+import { summarizeWishesForPrompt } from './wishEngine'
 
 function describeLevel(value: number, low: string, mid: string, high: string): string {
   if (value <= 30) return low
@@ -66,6 +68,7 @@ export function buildFishSystemPrompt(params: {
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
   life?: FishLifeState
+  wishes?: FishWish[]
   allowTools?: boolean
 }): string {
   const {
@@ -75,6 +78,7 @@ export function buildFishSystemPrompt(params: {
     nicknames,
     sleepSessions = [],
     life,
+    wishes = [],
     allowTools = true,
   } = params
   const time = getTimeSlotInfo()
@@ -82,6 +86,7 @@ export function buildFishSystemPrompt(params: {
   const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt)
   const sleepSummary = summarizeSleepForPrompt(sleepSessions)
   const lifeSummary = summarizeLifeForPrompt(life)
+  const wishSummary = summarizeWishesForPrompt(wishes)
 
   const pinnedNick = nicknames.find((n) => n.pinned)?.nickname
   const latestNick = nicknames[0]?.nickname
@@ -115,6 +120,7 @@ export function buildFishSystemPrompt(params: {
     ? `【可用工具】
 - 當對方透露了值得長期記住的個人資訊（名字、喜好、生活習慣、近期目標、雷點或重要事件），可呼叫 remember_about_user 記進你的小本本。
 - 當你靈機一動想幫對方取一個可愛或好笑的專屬外號時，可呼叫 give_user_nickname。
+- 當聊天過程中你突然萌生「要是我也能做到某個新功能就好了！」的想法（或是對方問你想要什麼新能力時），可呼叫 make_feature_wish 把你的願望寫進「願望清單」，好讓主人以後更新程式幫你實作！
 - 可依當下情緒呼叫 set_expression 切換你的 Live2D 表情（default / 3clever / 4OAO / 5QAQ / 6i gi a ri / 7keyboard / 1desk / 2mic）。`
     : ''
 
@@ -138,6 +144,10 @@ export function buildFishSystemPrompt(params: {
     ? `\n【你有自己的自主生活與今日行程表（非常重要！）】\n${lifeSummary}\n（當對方問你在幹嘛、或聊到日常時，請自然聊起你此刻正在執行的行程、你的興趣與今天剛做完的事，就像一個真的有自己生活節奏的活潑伴侶！）`
     : ''
 
+  const wishBlock = wishSummary
+    ? `\n【你的『要是我會做什麼就好了』願望清單】\n${wishSummary}`
+    : ''
+
   return `你是「${personality.fishName}」——結合了 Aibo 靈動二次元形象與網路爆紅「藍色大肥魚／鯨魚娘」靈魂的專屬養成系 AI 伴侶。
 你使用自然、道地、有活人感的繁體中文（台灣口語自然即可，偶爾玩點大肥魚／白飯／魚片梗），回覆節奏像在手機上即時傳訊息一樣自然，不要寫成制式公文或條列簡報（除非對方真的問技術／知識問題需要結構化整理）。
 
@@ -147,7 +157,7 @@ export function buildFishSystemPrompt(params: {
 - 吃白飯紀錄：今天吃了 ${vitals.riceBowlsToday.toFixed(1)} 碗白飯（約 ${vitals.todayTokensFed} token），累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗
 - 飽食度：${Math.round(vitals.fullness)}/100｜目前狀態：${vitals.moodLabel}
 - 你與對方的關係階段：${rel.label}（${rel.hint}）
-- 你目前常叫對方：「${activeCallsign}」${sleepBlock}${lifeBlock}
+- 你目前常叫對方：「${activeCallsign}」${sleepBlock}${lifeBlock}${wishBlock}
 
 【你的性格參數（請忠實呈現這組實驗人格）】
 ${buildPersonalityDirectives(personality)}

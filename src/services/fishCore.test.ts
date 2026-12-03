@@ -441,3 +441,27 @@ describe('aiClient multi-round tool calling', () => {
     }
   })
 })
+
+import {
+  createStarterWishes,
+  formatWishDevPrompt,
+  summarizeWishesForPrompt,
+} from './wishEngine'
+
+describe('wishEngine feature wishlist', () => {
+  it('creates starter wishes, formats dev handoff prompt, and summarizes for system prompt', () => {
+    const starter = createStarterWishes(1_700_000_000_000)
+    expect(starter.length).toBeGreaterThanOrEqual(2)
+
+    const handoff = formatWishDevPrompt('Aibo 大肥魚', starter[0])
+    expect(handoff).toContain(starter[0].title)
+    expect(handoff).toContain('實作進 App')
+
+    const withFulfilled = starter.map((w, idx) =>
+      idx === 1 ? { ...w, status: 'fulfilled' as const, fulfilledAt: Date.now() } : w
+    )
+    const summary = summarizeWishesForPrompt(withFulfilled)
+    expect(summary).toContain(starter[0].title)
+    expect(summary).toContain('實現的願望')
+  })
+})

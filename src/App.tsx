@@ -18,6 +18,7 @@ import { MomentsView } from './components/MomentsView'
 import { PersonalityLabView } from './components/PersonalityLabView'
 import { SettingsModal } from './components/SettingsModal'
 import { SleepView } from './components/SleepView'
+import { WishlistView } from './components/WishlistView'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
 import { useAppUpdater } from './hooks/useAppUpdater'
 import { useFishPersistence } from './hooks/useFishPersistence'
@@ -62,6 +63,7 @@ import {
   parseImportedBackup,
   serializeBackupForExport,
 } from './services/storage'
+import { formatWishDevPrompt, generateFishWish } from './services/wishEngine'
 import type {
   AppPersistedState,
   ArtifactKind,
@@ -69,12 +71,15 @@ import type {
   ChatMessage,
   ExpressionId,
   FeedbackRating,
+  FishWish,
   HobbyArtifact,
   MemoryCategory,
   NavTab,
   PersonalitySnapshot,
   ScheduleBlock,
   SleepSession,
+  WishCategory,
+  WishStatus,
 } from './types/fish'
 import { uid } from './utils/id'
 import { parseInnerOs } from './utils/innerOs'
@@ -93,13 +98,14 @@ function downloadTextFile(filename: string, content: string, mime = 'text/plain;
 export default function App() {
   const [state, setState] = useState<AppPersistedState>(() => createInitialState())
   const [activeTab, setActiveTab] = useState<NavTab>('chat')
-  const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'moments'>('schedule')
+  const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'wishes' | 'moments'>('schedule')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [miniGameOpen, setMiniGameOpen] = useState(false)
   const [runningRealKind, setRunningRealKind] = useState<ArtifactKind | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
   const [isReplanningLife, setIsReplanningLife] = useState(false)
+  const [isGeneratingWish, setIsGeneratingWish] = useState(false)
   const [isSyncingSleep, setIsSyncingSleep] = useState(false)
   const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
   const [stageBubble, setStageBubble] = useState('')
@@ -420,6 +426,7 @@ export default function App() {
       let toolMemoriesAdded = 0
       let toolNicknameAdded = ''
       let apiTokensTotal = 0
+      let toolWishAdded = ''
 
       try {
         await streamFishReply({
@@ -430,6 +437,7 @@ export default function App() {
           nicknames: snap.nicknames,
           sleepSessions: snap.sleep.sessions,
           life: snap.life,
+          wishes: snap.wishes,
           messages: historyForModel,
           signal: controller.signal,
           onReasoning: (delta) => {
@@ -467,6 +475,26 @@ export default function App() {
             onNickname: ({ nickname, reason }) => {
               toolNicknameAdded = nickname
               addNicknameItem(nickname, reason)
+            },
+            onWish: ({ title, reason, category, emoji }) => {
+              toolWishAdded = title
+              setState((prev) => {
+                if (prev.wishes.some((w) => w.title.trim() === title.trim())) return prev
+                const nextWish: FishWish = {
+                  id: uid('wish'),
+                  title,
+                  reason,
+                  category,
+                  emoji,
+                  status: 'pending',
+                  source: 'chat',
+                  createdAt: Date.now(),
+                }
+                return {
+                  ...prev,
+                  wishes: [nextWish, ...prev.wishes],
+                }
+              })
             },
             onExpression: (expr) => {
               setState((prev) => ({ ...prev, activeExpression: expr }))
@@ -509,7 +537,9 @@ export default function App() {
           }
         })
 
-        if (toolNicknameAdded) {
+        if (toolWishAdded) {
+          showToast(`🌠 她偷偷寫進願望清單：「${toolWishAdded}」`)
+        } else if (toolNicknameAdded) {
           showToast(`🏷️ 她偷幫你取了新外號「${toolNicknameAdded}」`)
         } else if (toolMemoriesAdded > 0) {
           showToast(`📓 小本本悄悄新增了 ${toolMemoriesAdded} 條記憶`)
@@ -882,6 +912,118 @@ export default function App() {
     }))
   }, [])
 
+  const handleGenerateWish = useCallback(async () => {
+    if (isGeneratingWish) return
+    setIsGeneratingWish(true)
+    try {
+      const snap = stateRef.current
+      const wish = await generateFishWish({
+        settings: snap.settings,
+        personality: snap.personality,
+        vitals: snap.vitals,
+        memories: snap.memories,
+        nicknames: snap.nicknames,
+        existingWishes: snap.wishes,
+      })
+      setState((prev) => ({
+        ...prev,
+        activeExpression: '3clever',
+        wishes: [wish, ...prev.wishes],
+      }))
+      showToast(`🌠 她許了一個新願望：「${wish.title}」`)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '許願失敗，請稍後再試')
+    } finally {
+      setIsGeneratingWish(false)
+    }
+  }, [isGeneratingWish, showToast])
+
+  const handleChangeWishStatus = useCallback(
+    (wishId: string, status: WishStatus) => {
+      setState((prev) => ({
+        ...prev,
+        activeExpression: status === 'fulfilled' ? '4OAO' : prev.activeExpression,
+        wishes: prev.wishes.map((w) =>
+          w.id === wishId
+            ? {
+                ...w,
+                status,
+                fulfilledAt: status === 'fulfilled' ? Date.now() : undefined,
+              }
+            : w
+        ),
+      }))
+      if (status === 'fulfilled') {
+        showToast('🎉 太棒了！已標記為實現，快去聊天室接受大肥魚的崇拜吧！')
+      } else if (status === 'building') {
+        showToast('🛠️ 已標記為「開發中」，大肥魚正在期待你的更新！')
+      }
+    },
+    [showToast]
+  )
+
+  const handleCopyWishForDev = useCallback(
+    async (wish: FishWish) => {
+      const text = formatWishDevPrompt(stateRef.current.personality.fishName, wish)
+      try {
+        await navigator.clipboard.writeText(text)
+        showToast('📋 已複製開發需求！直接貼到對話框叫我幫她實作就行～')
+      } catch {
+        // Fallback copy for older WebViews
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
+        showToast('📋 已複製開發需求！直接貼給我就能幫她實作～')
+      }
+    },
+    [showToast]
+  )
+
+  const handleChatAboutWish = useCallback(
+    (wish: FishWish) => {
+      setActiveTab('chat')
+      const msg =
+        wish.status === 'fulfilled'
+          ? `欸大肥魚！你願望清單上的「${wish.title}」我已經幫你寫進程式實現囉，快誇獎我！`
+          : `我看到你願望清單裡寫了「${wish.title}」！你希望這個功能長什麼樣子、怎麼運作？跟我細講一下，我好幫你寫進程式！`
+      void handleSend(msg, [])
+    },
+    [handleSend]
+  )
+
+  const handleAddManualWish = useCallback(
+    (payload: { title: string; reason: string; category: WishCategory; emoji: string }) => {
+      const wish: FishWish = {
+        id: uid('wish'),
+        title: payload.title,
+        reason: payload.reason,
+        category: payload.category,
+        emoji: payload.emoji,
+        status: 'pending',
+        source: 'manual',
+        createdAt: Date.now(),
+      }
+      setState((prev) => ({
+        ...prev,
+        wishes: [wish, ...prev.wishes],
+      }))
+      showToast(`🌠 已把「${payload.title}」收進她的願望清單！`)
+    },
+    [showToast]
+  )
+
+  const handleDeleteWish = useCallback((wishId: string) => {
+    setState((prev) => ({
+      ...prev,
+      wishes: prev.wishes.filter((w) => w.id !== wishId),
+    }))
+  }, [])
+
   const handleMomentComment = useCallback(
     async (postId: string, text: string) => {
       const snap = stateRef.current
@@ -1203,7 +1345,7 @@ export default function App() {
 
         {activeTab === 'moments' && (
           <div className="page-scroll">
-            <div className="life-subtabs" role="tablist" aria-label="大肥魚生活切換">
+            <div className="life-subtabs life-subtabs-3" role="tablist" aria-label="大肥魚生活切換">
               <button
                 type="button"
                 role="tab"
@@ -1211,7 +1353,19 @@ export default function App() {
                 className={`life-subtab-btn ${lifeSubTab === 'schedule' ? 'active' : ''}`}
                 onClick={() => setLifeSubTab('schedule')}
               >
-                📅 今日行程與娛樂
+                📅 行程與娛樂
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={lifeSubTab === 'wishes'}
+                className={`life-subtab-btn ${lifeSubTab === 'wishes' ? 'active' : ''}`}
+                onClick={() => setLifeSubTab('wishes')}
+              >
+                🌠 願望{' '}
+                {state.wishes.filter((w) => w.status !== 'fulfilled').length > 0
+                  ? `(${state.wishes.filter((w) => w.status !== 'fulfilled').length})`
+                  : ''}
               </button>
               <button
                 type="button"
@@ -1242,6 +1396,18 @@ export default function App() {
                 onToggleHobby={handleToggleHobby}
                 onAddCustomHobby={handleAddCustomHobby}
                 onDeleteHobby={handleDeleteHobby}
+              />
+            ) : lifeSubTab === 'wishes' ? (
+              <WishlistView
+                fishName={state.personality.fishName}
+                wishes={state.wishes}
+                isGeneratingWish={isGeneratingWish}
+                onGenerateWish={() => void handleGenerateWish()}
+                onCopyWishForDev={(w) => void handleCopyWishForDev(w)}
+                onChangeWishStatus={handleChangeWishStatus}
+                onChatAboutWish={handleChatAboutWish}
+                onAddManualWish={handleAddManualWish}
+                onDeleteWish={handleDeleteWish}
               />
             ) : (
               <MomentsView

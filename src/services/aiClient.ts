@@ -6,17 +6,25 @@ import type {
   ExpressionId,
   FishLifeState,
   FishVitals,
+  FishWish,
   MemoryCategory,
   MemoryItem,
   NicknameRecord,
   PersonalityConfig,
   SleepSession,
+  WishCategory,
 } from '../types/fish'
 import { buildFishSystemPrompt } from './promptBuilder'
 
 export interface FishToolCallbacks {
   onRemember?: (payload: { content: string; category: MemoryCategory }) => void
   onNickname?: (payload: { nickname: string; reason: string }) => void
+  onWish?: (payload: {
+    title: string
+    reason: string
+    category: WishCategory
+    emoji: string
+  }) => void
   onExpression?: (expression: ExpressionId) => void
 }
 
@@ -34,6 +42,7 @@ export interface StreamFishOptions {
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
   life?: FishLifeState
+  wishes?: FishWish[]
   messages: ChatMessage[]
   signal: AbortSignal
   onChunk: (delta: string) => void
@@ -84,6 +93,24 @@ const FISH_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: 'make_feature_wish',
+    description: '把你想擁有的新功能願望（「要是我會做什麼就好了」）記進願望清單，讓主人以後寫程式幫你加上。',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '願望標題，例如「要是我能提醒你每天喝水就好了」' },
+        reason: { type: 'string', description: '為什麼想要這個能力、實作後想怎麼一起用（1~2句）' },
+        category: {
+          type: 'string',
+          description: '願望分類',
+          enum: ['appearance', 'entertainment', 'tool', 'device', 'companion'],
+        },
+        emoji: { type: 'string', description: '1 個代表這個願望的 emoji' },
+      },
+      required: ['title', 'reason', 'category'],
+    },
+  },
+  {
     name: 'set_expression',
     description: '根據你當下的情緒切換 Aibo 的 Live2D 表情。',
     parameters: {
@@ -107,6 +134,14 @@ const VALID_CATEGORIES: MemoryCategory[] = [
   'goal',
   'event',
   'dislike',
+]
+
+const VALID_WISH_CATS: WishCategory[] = [
+  'appearance',
+  'entertainment',
+  'tool',
+  'device',
+  'companion',
 ]
 
 function executeTool(
@@ -135,6 +170,25 @@ function executeTool(
       return `已記下新外號「${nickname}」`
     }
     return '外號為空'
+  }
+
+  if (name === 'make_feature_wish') {
+    const title = typeof args.title === 'string' ? args.title.trim().slice(0, 34) : ''
+    const reason =
+      typeof args.reason === 'string' && args.reason.trim()
+        ? args.reason.trim().slice(0, 130)
+        : '想要這個超酷的新功能！'
+    const rawCat = typeof args.category === 'string' ? args.category : 'companion'
+    const category = VALID_WISH_CATS.includes(rawCat as WishCategory)
+      ? (rawCat as WishCategory)
+      : 'companion'
+    const emoji =
+      typeof args.emoji === 'string' && args.emoji.trim() ? args.emoji.trim().slice(0, 4) : '🌠'
+    if (title) {
+      callbacks?.onWish?.({ title, reason, category, emoji })
+      return `已寫進願望清單：「${title}」`
+    }
+    return '願望標題為空'
   }
 
   if (name === 'set_expression') {
@@ -805,6 +859,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       nicknames: options.nicknames,
       sleepSessions: options.sleepSessions,
       life: options.life,
+      wishes: options.wishes,
       allowTools: !options.disableTools,
     })
 

@@ -2643,3 +2643,149 @@
   border: 1px solid rgba(56, 189, 248, 0.45);
   color: #bae6fd;
 }
+
+/* ===== Starlight Feature Wishlist ===== */
+.life-subtabs-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.life-subtabs-3 .life-subtab-btn {
+  padding: 8px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wish-hero-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, var(--pink-soft) 0%, var(--bg-surface) 52%, var(--whale-soft) 100%);
+  border: 2px solid var(--whale-border);
+  box-shadow: var(--card-bevel);
+}
+
+.wish-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.wish-stat-pill {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.wish-stat-pill strong {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  color: var(--whale);
+}
+
+.wish-stat-pill.done strong {
+  color: var(--pink);
+}
+
+.wish-card {
+  background: var(--bg-surface);
+  border: 2px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 13px;
+  box-shadow: var(--card-bevel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wish-card.is-building {
+  border-color: var(--whale);
+}
+
+.wish-card.is-fulfilled {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: linear-gradient(160deg, var(--bg-surface) 65%, rgba(34, 197, 94, 0.08) 100%);
+}
+
+.wish-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wish-cat-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--whale-soft);
+  color: var(--whale);
+}
+
+.wish-status-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.wish-status-pill.building {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.wish-status-pill.fulfilled {
+  background: rgba(34, 197, 94, 0.16);
+  color: #15803d;
+}
+
+[data-theme='dark'] .wish-status-pill.building {
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .wish-status-pill.fulfilled {
+  color: #4ade80;
+}
+
+.wish-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.wish-emoji-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  flex-shrink: 0;
+}
+
+.wish-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.38;
+}
+
+.wish-reason {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
