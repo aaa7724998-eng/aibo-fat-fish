@@ -8,6 +8,7 @@ import {
   deriveMoodLabel,
   feedTokensAndUpdateVitals,
 } from '../services/fishEngine'
+import { ensureHydrationToday } from '../services/hydrationService'
 import { recordRealArtifact, tickFishLife } from '../services/lifeEngine'
 import { syncNativeStatusBar } from '../services/nativeBridge'
 import {
@@ -44,11 +45,13 @@ export function useFishPersistence({
     let active = true
     void loadPersistedState().then((loaded) => {
       if (!active) return
-      const ticked = tickFishLife(loaded.life, loaded.personality, new Date())
+      const now = new Date()
+      const ticked = tickFishLife(loaded.life, loaded.personality, now)
       setState({
         ...loaded,
         vitals: decayVitals(loaded.vitals),
         life: ticked.life,
+        hydration: ensureHydrationToday(loaded.hydration, now),
       })
       setHydrated(true)
     })
@@ -109,11 +112,14 @@ export function useFishPersistence({
     if (!hydrated) return
     const runTick = () => {
       const snap = stateRef.current
-      const res = tickFishLife(snap.life, snap.personality, new Date())
-      if (res.life !== snap.life) {
+      const now = new Date()
+      const res = tickFishLife(snap.life, snap.personality, now)
+      const nextHydration = ensureHydrationToday(snap.hydration, now)
+      if (res.life !== snap.life || nextHydration !== snap.hydration) {
         setState((prev) => ({
           ...prev,
           life: res.life,
+          hydration: nextHydration,
         }))
         if (res.leveledUp.length > 0) {
           const h = res.leveledUp[0]

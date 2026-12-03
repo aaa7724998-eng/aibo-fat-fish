@@ -2,9 +2,10 @@ import { ChevronDown, ChevronUp, Sparkles, Utensils } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXPRESSIONS, getExpressionMeta } from '../config/expressions'
 import { getWeightStage } from '../services/fishEngine'
+import { getHydrationPercent, mlToCups } from '../services/hydrationService'
 import { hapticFeed, hapticPet, hapticTap } from '../services/nativeBridge'
 import { resolveActiveAccessory } from '../services/weatherService'
-import type { ExpressionId, FishVitals, WeatherState } from '../types/fish'
+import type { ExpressionId, FishVitals, HydrationState, WeatherState } from '../types/fish'
 
 export type StageMode = 'hero' | 'compact' | 'collapsed'
 
@@ -23,6 +24,8 @@ interface FishStageProps {
   activeExpression: ExpressionId
   vitals: FishVitals
   weather?: WeatherState
+  hydration?: HydrationState
+  waterCheersKey?: number
   bubbleText: string
   isSpeaking: boolean
   paused?: boolean
@@ -30,6 +33,7 @@ interface FishStageProps {
   currentActivityLabel?: string
   onOpenLifeSchedule?: () => void
   onOpenWeather?: () => void
+  onOpenHydration?: () => void
   onChangeStageMode: (mode: StageMode) => void
   onClearBubble: () => void
   onSelectExpression: (expr: ExpressionId) => void
@@ -94,6 +98,8 @@ export function FishStage({
   activeExpression,
   vitals,
   weather,
+  hydration,
+  waterCheersKey = 0,
   bubbleText,
   isSpeaking,
   paused = false,
@@ -101,6 +107,7 @@ export function FishStage({
   currentActivityLabel,
   onOpenLifeSchedule,
   onOpenWeather,
+  onOpenHydration,
   onChangeStageMode,
   onClearBubble,
   onSelectExpression,
@@ -528,27 +535,60 @@ export function FishStage({
                       </div>
                     </div>
 
-                    {onOpenWeather && (
-                      <button
-                        type="button"
-                        className="weather-stage-pill"
-                        onClick={onOpenWeather}
-                        title="查看即時天氣與切換透明雨傘／墨鏡"
-                      >
-                        {weather?.current ? (
-                          <>
-                            <span>{weather.current.emoji}</span>
-                            <span>
-                              {weather.current.city} {weather.current.temperatureC}°C
-                            </span>
-                            {activeAccessory === 'umbrella' && <span>☂️</span>}
-                            {activeAccessory === 'sunglasses' && <span>🕶️</span>}
-                          </>
-                        ) : (
-                          <span>🌦️ 感應天氣</span>
-                        )}
-                      </button>
-                    )}
+                    <div className="stage-mini-pills-row">
+                      {onOpenWeather && (
+                        <button
+                          type="button"
+                          className="weather-stage-pill"
+                          onClick={onOpenWeather}
+                          title="查看即時天氣與切換透明雨傘／墨鏡"
+                        >
+                          {weather?.current ? (
+                            <>
+                              <span>{weather.current.emoji}</span>
+                              <span>
+                                {weather.current.city} {weather.current.temperatureC}°C
+                              </span>
+                              {activeAccessory === 'umbrella' && <span>☂️</span>}
+                              {activeAccessory === 'sunglasses' && <span>🕶️</span>}
+                            </>
+                          ) : (
+                            <span>🌦️ 天氣</span>
+                          )}
+                        </button>
+                      )}
+
+                      {onOpenHydration && (
+                        <button
+                          type="button"
+                          className="water-stage-pill"
+                          onClick={onOpenHydration}
+                          title="水波紋喝水計數器：喝一口跟大肥魚吐泡泡乾杯！"
+                        >
+                          <span
+                            className="water-pill-fill"
+                            style={{ width: `${getHydrationPercent(hydration)}%` }}
+                            aria-hidden="true"
+                          />
+                          <span className="water-pill-content">
+                            💧{' '}
+                            {hydration
+                              ? `${mlToCups(hydration.todayMl)}/${mlToCups(hydration.goalMl)}杯`
+                              : '喝水'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {waterCheersKey > 0 && (
+                  <div key={`cheers_${waterCheersKey}`} className="stage-cheers-bubbles" aria-hidden="true">
+                    <span style={{ left: '22%', animationDelay: '0s' }}>🫧</span>
+                    <span style={{ left: '38%', animationDelay: '0.08s' }}>💧</span>
+                    <span style={{ left: '52%', animationDelay: '0.14s' }}>🫧</span>
+                    <span style={{ left: '66%', animationDelay: '0.2s' }}>✨</span>
+                    <span style={{ left: '78%', animationDelay: '0.26s' }}>🫧</span>
                   </div>
                 )}
 

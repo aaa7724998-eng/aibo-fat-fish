@@ -1037,6 +1037,7 @@ class FishOverlayService : Service() {
         val lastPush = prefs.getString("lastAiPushText", "") ?: ""
         val currentActivity = prefs.getString("currentActivity", "") ?: ""
         val weatherSummary = prefs.getString("weatherSummary", "") ?: ""
+        val hydrationSummary = prefs.getString("hydrationSummary", "") ?: ""
         val pool = mutableListOf(
             "盯——${callsign}又在摸魚滑手機對吧 🫧",
             "提醒一下，本鯨現在 ${weightKg} kg 絕對不是胖，是水腫！",
@@ -1054,6 +1055,9 @@ class FishOverlayService : Service() {
             } else {
                 pool.add("看了一下外面天氣是【${weatherSummary}】！出門別忘了照顧好自己喔 ✨")
             }
+        }
+        if (hydrationSummary.isNotBlank() && !hydrationSummary.contains("(100%)")) {
+            pool.add("💧 提醒喝水！【${hydrationSummary}】快去喝一口水，本鯨陪你吐泡泡乾杯 🫧")
         }
         if (lastPush.isNotBlank()) pool.add(lastPush)
         return pool.random()

@@ -7,6 +7,7 @@ import type {
   FishLifeState,
   FishVitals,
   FishWish,
+  HydrationState,
   MemoryCategory,
   MemoryItem,
   NicknameRecord,
@@ -44,6 +45,7 @@ export interface StreamFishOptions {
   sleepSessions?: SleepSession[]
   life?: FishLifeState
   weather?: WeatherState
+  hydration?: HydrationState
   wishes?: FishWish[]
   messages: ChatMessage[]
   signal: AbortSignal
@@ -862,6 +864,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       sleepSessions: options.sleepSessions,
       life: options.life,
       weather: options.weather,
+      hydration: options.hydration,
       wishes: options.wishes,
       allowTools: !options.disableTools,
     })

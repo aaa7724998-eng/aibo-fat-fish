@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getActiveModelId } from '../config/providers'
 import type { AppPersistedState } from '../types/fish'
 import { summarizeSleepForPrompt } from './healthConnect'
+import { getShortHydrationSummary } from './hydrationService'
 import { getShortActivityLabel } from './lifeEngine'
 import { getShortWeatherSummary } from './weatherService'
 
@@ -39,6 +40,7 @@ interface FishBackgroundPluginInterface {
     lastSleepSummary: string
     currentActivity: string
     weatherSummary: string
+    hydrationSummary: string
   }) => Promise<{ synced: boolean }>
   requestOverlayPermission: () => Promise<{ granted: boolean; openedSettings?: boolean }>
   startOverlay: () => Promise<{ running: boolean }>
@@ -144,6 +146,7 @@ export async function syncNativeBackgroundConfig(state: AppPersistedState): Prom
       lastSleepSummary: summarizeSleepForPrompt(state.sleep.sessions),
       currentActivity: getShortActivityLabel(state.life),
       weatherSummary: getShortWeatherSummary(state.weather),
+      hydrationSummary: getShortHydrationSummary(state.hydration),
     })
   } catch {
     // ignore

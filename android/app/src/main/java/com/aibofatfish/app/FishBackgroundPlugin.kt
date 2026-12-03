@@ -93,6 +93,7 @@ class FishBackgroundPlugin : Plugin() {
             .putString("lastSleepSummary", call.getString("lastSleepSummary", ""))
             .putString("currentActivity", call.getString("currentActivity", ""))
             .putString("weatherSummary", call.getString("weatherSummary", ""))
+            .putString("hydrationSummary", call.getString("hydrationSummary", ""))
             .apply()
         call.resolve(JSObject().put("synced", true))
     }

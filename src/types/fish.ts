@@ -353,6 +353,31 @@ export interface WeatherState {
   manualCity: string
 }
 
+export interface WaterLogEntry {
+  id: string
+  ml: number
+  label: string
+  emoji: string
+  at: number
+}
+
+export interface WaterDayHistory {
+  dateKey: string
+  totalMl: number
+  goalMl: number
+  cups: number
+}
+
+export interface HydrationState {
+  dateKey: string
+  todayMl: number
+  goalMl: number
+  logs: WaterLogEntry[]
+  history: WaterDayHistory[]
+  streakDays: number
+  lastDrinkAt: number | null
+}
+
 export type NavTab = 'chat' | 'sleep' | 'moments' | 'memory' | 'lab'
 
 export interface AppPersistedState {
@@ -364,6 +389,7 @@ export interface AppPersistedState {
   sleep: SleepState
   life: FishLifeState
   weather: WeatherState
+  hydration: HydrationState
   wishes: FishWish[]
   memories: MemoryItem[]
   nicknames: NicknameRecord[]

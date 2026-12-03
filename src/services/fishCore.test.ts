@@ -523,3 +523,41 @@ describe('weatherService live outfit & umbrella reminders', () => {
     expect(resolveActiveAccessory({ ...sunnyState, accessoryMode: 'umbrella' })).toBe('umbrella')
   })
 })
+
+import {
+  createInitialHydrationState,
+  ensureHydrationToday,
+  getHydrationPercent,
+  logWaterDrink,
+  summarizeHydrationForPrompt,
+  undoLastWaterDrink,
+} from './hydrationService'
+
+describe('hydrationService water-wave tracker', () => {
+  it('tracks cups, detects goal achievement & streak, supports undo, and rolls over at midnight', () => {
+    const day1 = new Date('2026-12-03T10:00:00')
+    let state = createInitialHydrationState(day1)
+    state = { ...state, goalMl: 1000 }
+
+    const drink1 = logWaterDrink(state, { ml: 500, label: '大口乾杯', emoji: '🫧' }, day1)
+    expect(drink1.justHitGoal).toBe(false)
+    expect(getHydrationPercent(drink1.hydration)).toBe(50)
+
+    const drink2 = logWaterDrink(drink1.hydration, { ml: 500, label: '大口乾杯', emoji: '🫧' }, day1)
+    expect(drink2.justHitGoal).toBe(true)
+    expect(drink2.hydration.streakDays).toBe(1)
+    expect(summarizeHydrationForPrompt(drink2.hydration, day1)).toContain('1000/1000 ml')
+
+    const undone = undoLastWaterDrink(drink2.hydration, day1)
+    expect(undone.todayMl).toBe(500)
+    expect(undone.streakDays).toBe(0)
+
+    const day2 = new Date('2026-12-04T09:00:00')
+    const rolled = ensureHydrationToday(drink2.hydration, day2)
+    expect(rolled.dateKey).toBe('2026-12-04')
+    expect(rolled.todayMl).toBe(0)
+    expect(rolled.history.length).toBe(1)
+    expect(rolled.history[0].totalMl).toBe(1000)
+    expect(rolled.streakDays).toBe(1)
+  })
+})

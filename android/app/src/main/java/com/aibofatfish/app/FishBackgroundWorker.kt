@@ -53,6 +53,7 @@ class FishBackgroundWorker(
         val cachedSleepSummary = prefs.getString("lastSleepSummary", "") ?: ""
         val currentActivity = prefs.getString("currentActivity", "") ?: ""
         val weatherSummary = prefs.getString("weatherSummary", "") ?: ""
+        val hydrationSummary = prefs.getString("hydrationSummary", "") ?: ""
         val slot = inputData.getString("slot") ?: detectSlot()
 
         // Try reading fresh sleep data directly from Android Health Connect (last 36h)
@@ -71,6 +72,7 @@ class FishBackgroundWorker(
                 sleepSummary = liveSleepSummary,
                 currentActivity = currentActivity,
                 weatherSummary = weatherSummary,
+                hydrationSummary = hydrationSummary,
                 slot = slot,
             )
         } else {
@@ -159,6 +161,7 @@ class FishBackgroundWorker(
         sleepSummary: String,
         currentActivity: String,
         weatherSummary: String,
+        hydrationSummary: String,
         slot: String,
     ): String? {
         val timeDesc = when (slot) {
@@ -169,8 +172,9 @@ class FishBackgroundWorker(
         val sleepInfo = if (sleepSummary.isNotBlank()) "使用者的真實睡眠狀態：$sleepSummary。" else ""
         val activityInfo = if (currentActivity.isNotBlank()) "你現在自己的生活行程是：$currentActivity。" else ""
         val weatherInfo = if (weatherSummary.isNotBlank()) "對方所在地即時天氣：$weatherSummary（下雨記得提醒帶傘！）。" else ""
+        val waterInfo = if (hydrationSummary.isNotBlank()) "對方今日喝水進度：$hydrationSummary。" else ""
         val prompt =
-            "你是「$fishName」，稱呼對方「$callsign」，目前體重 $weightKg kg。性格：$personalitySummary。$sleepInfo $activityInfo $weatherInfo " +
+            "你是「$fishName」，稱呼對方「$callsign」，目前體重 $weightKg kg。性格：$personalitySummary。$sleepInfo $activityInfo $weatherInfo $waterInfo " +
                 "現在請寫一則要跳在對方手機通知欄的「$timeDesc」推播訊息。要求：繁體中文、像真人即時傳訊息、35～55字以內、不要加引號、不要加 [OS] 標籤，直接輸出通知正文。"
 
         return try {

@@ -2,6 +2,7 @@ import type {
   FishLifeState,
   FishVitals,
   FishWish,
+  HydrationState,
   MemoryItem,
   NicknameRecord,
   PersonalityConfig,
@@ -10,6 +11,7 @@ import type {
 } from '../types/fish'
 import { getRelationshipStage, getTimeSlotInfo, getWeightStage } from './fishEngine'
 import { summarizeSleepForPrompt } from './healthConnect'
+import { summarizeHydrationForPrompt } from './hydrationService'
 import { summarizeLifeForPrompt } from './lifeEngine'
 import { summarizeWeatherForPrompt } from './weatherService'
 import { summarizeWishesForPrompt } from './wishEngine'
@@ -71,6 +73,7 @@ export function buildFishSystemPrompt(params: {
   sleepSessions?: SleepSession[]
   life?: FishLifeState
   weather?: WeatherState
+  hydration?: HydrationState
   wishes?: FishWish[]
   allowTools?: boolean
 }): string {
@@ -82,6 +85,7 @@ export function buildFishSystemPrompt(params: {
     sleepSessions = [],
     life,
     weather,
+    hydration,
     wishes = [],
     allowTools = true,
   } = params
@@ -91,6 +95,7 @@ export function buildFishSystemPrompt(params: {
   const sleepSummary = summarizeSleepForPrompt(sleepSessions)
   const lifeSummary = summarizeLifeForPrompt(life)
   const weatherSummary = summarizeWeatherForPrompt(weather)
+  const hydrationSummary = summarizeHydrationForPrompt(hydration)
   const wishSummary = summarizeWishesForPrompt(wishes)
 
   const pinnedNick = nicknames.find((n) => n.pinned)?.nickname
@@ -149,6 +154,10 @@ export function buildFishSystemPrompt(params: {
     ? `\n【你現在看得到的使用者手機即時天氣與你的穿搭】\n${weatherSummary}`
     : ''
 
+  const hydrationBlock = hydrationSummary
+    ? `\n【使用者的今日喝水進度】\n${hydrationSummary}`
+    : ''
+
   const lifeBlock = lifeSummary
     ? `\n【你有自己的自主生活與今日行程表（非常重要！）】\n${lifeSummary}\n（當對方問你在幹嘛、或聊到日常時，請自然聊起你此刻正在執行的行程、你的興趣與今天剛做完的事，就像一個真的有自己生活節奏的活潑伴侶！）`
     : ''
@@ -166,7 +175,7 @@ export function buildFishSystemPrompt(params: {
 - 吃白飯紀錄：今天吃了 ${vitals.riceBowlsToday.toFixed(1)} 碗白飯（約 ${vitals.todayTokensFed} token），累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗
 - 飽食度：${Math.round(vitals.fullness)}/100｜目前狀態：${vitals.moodLabel}
 - 你與對方的關係階段：${rel.label}（${rel.hint}）
-- 你目前常叫對方：「${activeCallsign}」${sleepBlock}${weatherBlock}${lifeBlock}${wishBlock}
+- 你目前常叫對方：「${activeCallsign}」${sleepBlock}${weatherBlock}${hydrationBlock}${lifeBlock}${wishBlock}
 
 【你的性格參數（請忠實呈現這組實驗人格）】
 ${buildPersonalityDirectives(personality)}

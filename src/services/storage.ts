@@ -2,6 +2,7 @@ import { DEFAULT_PERSONALITY } from '../config/presets'
 import { DEFAULT_SETTINGS } from '../config/providers'
 import type { AppPersistedState, AppSettings, MemoryItem, ProviderId } from '../types/fish'
 import { createInitialVitals } from './fishEngine'
+import { createInitialHydrationState, ensureHydrationToday } from './hydrationService'
 import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
 import { createInitialWeatherState } from './weatherService'
 import { createStarterWishes } from './wishEngine'
@@ -28,6 +29,7 @@ export function createInitialState(): AppPersistedState {
     },
     life: createInitialLifeState(personality),
     weather: createInitialWeatherState(),
+    hydration: createInitialHydrationState(),
     wishes: createStarterWishes(),
     memories: [],
     nicknames: [],
@@ -90,6 +92,27 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
         }
       : createInitialWeatherState()
 
+  const rawHydration = raw.hydration
+  const mergedHydration =
+    rawHydration && typeof rawHydration === 'object'
+      ? ensureHydrationToday({
+          dateKey:
+            typeof rawHydration.dateKey === 'string'
+              ? rawHydration.dateKey
+              : base.hydration.dateKey,
+          todayMl: typeof rawHydration.todayMl === 'number' ? rawHydration.todayMl : 0,
+          goalMl:
+            typeof rawHydration.goalMl === 'number' && rawHydration.goalMl >= 500
+              ? rawHydration.goalMl
+              : 2000,
+          logs: Array.isArray(rawHydration.logs) ? rawHydration.logs : [],
+          history: Array.isArray(rawHydration.history) ? rawHydration.history : [],
+          streakDays: typeof rawHydration.streakDays === 'number' ? rawHydration.streakDays : 0,
+          lastDrinkAt:
+            typeof rawHydration.lastDrinkAt === 'number' ? rawHydration.lastDrinkAt : null,
+        })
+      : createInitialHydrationState()
+
   return {
     version: CURRENT_VERSION,
     settings: {
@@ -115,6 +138,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
     },
     life: mergedLife,
     weather: mergedWeather,
+    hydration: mergedHydration,
     wishes: Array.isArray(raw.wishes) ? raw.wishes : createStarterWishes(),
     memories: Array.isArray(raw.memories) ? raw.memories : [],
     nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],

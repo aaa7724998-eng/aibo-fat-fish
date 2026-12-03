@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatView } from './components/ChatView'
 import { FishMiniGameModal } from './components/FishMiniGameModal'
 import { FishStage, type StageMode } from './components/FishStage'
+import { HydrationModal } from './components/HydrationModal'
 import { LifeScheduleView } from './components/LifeScheduleView'
 import { MemoryView } from './components/MemoryView'
 import { MomentsView } from './components/MomentsView'
@@ -40,6 +41,11 @@ import {
   syncHealthConnectSleep,
   writeSleepToHealthConnect,
 } from './services/healthConnect'
+import {
+  getHydrationFishCheers,
+  logWaterDrink,
+  undoLastWaterDrink,
+} from './services/hydrationService'
 import {
   completeScheduleBlockNow,
   generateAiDailySchedule,
@@ -108,6 +114,8 @@ export default function App() {
   const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'wishes' | 'moments'>('schedule')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [weatherModalOpen, setWeatherModalOpen] = useState(false)
+  const [hydrationModalOpen, setHydrationModalOpen] = useState(false)
+  const [waterCheersKey, setWaterCheersKey] = useState(0)
   const [isRefreshingWeather, setIsRefreshingWeather] = useState(false)
   const [miniGameOpen, setMiniGameOpen] = useState(false)
   const [runningRealKind, setRunningRealKind] = useState<ArtifactKind | null>(null)
@@ -270,6 +278,50 @@ export default function App() {
               ? '🕶️ 已戴上酷炫墨鏡！'
               : '🫧 已先卸下配件'
       )
+    },
+    [showToast]
+  )
+
+  const handleLogWater = useCallback(
+    (opts: { ml: number; label: string; emoji: string }): string => {
+      const snap = stateRef.current
+      const res = logWaterDrink(snap.hydration, opts, new Date())
+      const cheers = getHydrationFishCheers(res.hydration, opts.ml, res.justHitGoal)
+      setState((prev) => ({
+        ...prev,
+        activeExpression: res.justHitGoal ? '4OAO' : '3clever',
+        hydration: res.hydration,
+      }))
+      setWaterCheersKey((k) => k + 1)
+      setStageBubble(cheers)
+      if (res.justHitGoal) {
+        showToast(`🎉💧 今日喝水達標（${res.hydration.todayMl} ml）！連續 ${res.hydration.streakDays} 天`)
+      } else {
+        showToast(`🫧 吐泡泡乾杯 +${opts.ml} ml！今日累計 ${res.hydration.todayMl} ml`)
+      }
+      return cheers
+    },
+    [showToast]
+  )
+
+  const handleUndoWater = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      hydration: undoLastWaterDrink(prev.hydration, new Date()),
+    }))
+    showToast('↩ 已撤回上一杯喝水紀錄')
+  }, [showToast])
+
+  const handleChangeWaterGoal = useCallback(
+    (goalMl: number) => {
+      setState((prev) => ({
+        ...prev,
+        hydration: {
+          ...prev.hydration,
+          goalMl,
+        },
+      }))
+      showToast(`💧 每日喝水目標已設為 ${goalMl} ml`)
     },
     [showToast]
   )
@@ -567,6 +619,7 @@ export default function App() {
           sleepSessions: snap.sleep.sessions,
           life: snap.life,
           weather: snap.weather,
+          hydration: snap.hydration,
           wishes: snap.wishes,
           messages: historyForModel,
           signal: controller.signal,
@@ -1407,6 +1460,8 @@ export default function App() {
             activeExpression={state.activeExpression}
             vitals={state.vitals}
             weather={state.weather}
+            hydration={state.hydration}
+            waterCheersKey={waterCheersKey}
             bubbleText={stageBubble}
             isSpeaking={isStreaming}
             paused={activeTab !== 'chat'}
@@ -1417,6 +1472,7 @@ export default function App() {
               setActiveTab('moments')
             }}
             onOpenWeather={() => setWeatherModalOpen(true)}
+            onOpenHydration={() => setHydrationModalOpen(true)}
             onChangeStageMode={setStageMode}
             onClearBubble={() => setStageBubble('')}
             onSelectExpression={(expr: ExpressionId) =>
@@ -1753,6 +1809,16 @@ export default function App() {
         onSelectCity={(city) => void handleSelectWeatherCity(city)}
         onChangeAccessoryMode={handleChangeAccessoryMode}
         onClose={() => setWeatherModalOpen(false)}
+      />
+
+      <HydrationModal
+        open={hydrationModalOpen}
+        fishName={state.personality.fishName}
+        hydration={state.hydration}
+        onLogDrink={handleLogWater}
+        onUndoDrink={handleUndoWater}
+        onChangeGoal={handleChangeWaterGoal}
+        onClose={() => setHydrationModalOpen(false)}
       />
     </div>
   )
