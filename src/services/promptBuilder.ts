@@ -93,18 +93,18 @@ export function buildFishSystemPrompt(params: {
     wishes = [],
     allowTools = true,
   } = params
-  const time = getTimeSlotInfo()
-  const weightStage = getWeightStage(vitals.weightKg)
-  const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt)
-  const sleepSummary = summarizeSleepForPrompt(sleepSessions)
-  const lifeSummary = summarizeLifeForPrompt(life)
-  const weatherSummary = summarizeWeatherForPrompt(weather)
-  const hydrationSummary = summarizeHydrationForPrompt(hydration)
-  const wishSummary = summarizeWishesForPrompt(wishes)
-
   const pinnedNick = nicknames.find((n) => n.pinned)?.nickname
   const latestNick = nicknames[0]?.nickname
   const activeCallsign = pinnedNick || personality.userCallsign.trim() || latestNick || '魚片'
+
+  const time = getTimeSlotInfo(new Date(), activeCallsign)
+  const weightStage = getWeightStage(vitals.weightKg)
+  const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt, activeCallsign)
+  const sleepSummary = summarizeSleepForPrompt(sleepSessions)
+  const lifeSummary = summarizeLifeForPrompt(life, new Date(), activeCallsign)
+  const weatherSummary = summarizeWeatherForPrompt(weather)
+  const hydrationSummary = summarizeHydrationForPrompt(hydration)
+  const wishSummary = summarizeWishesForPrompt(wishes, activeCallsign)
 
   const effectiveCore =
     coreMemories !== undefined ? coreMemories : memories.slice(0, 14)
@@ -145,8 +145,8 @@ export function buildFishSystemPrompt(params: {
   const toolInstruction = allowTools
     ? `【可用工具】
 - 當對方親口透露了值得長期記住的個人資訊（名字、喜好、生活習慣、近期目標、雷點或重要事件），可呼叫 remember_about_user 記進你的小本本。
-- 當對方問起最新知識、特定作品／人物／冷知識、或你想查證某個主題時，可呼叫 search_web 即時上網查詢。
-- 當對方問今天世界或科技圈發生什麼新鮮事，或你想主動分享今日話題時，可呼叫 fetch_live_news 瀏覽最新動態。
+- 當對方叫你去查資料、問起在地美食／店家／景點／作品／最新新聞，或是你想上網查個新鮮冷知識來分享時，請先實際呼叫 search_web 拿到真實 Google 搜尋結果再自然聊出來！
+- 當對方問今天世界或科技圈發生什麼新鮮事，或你想主動分享今日話題時，請實際呼叫 fetch_live_news 瀏覽最新動態後再聊。
 - 當你靈機一動想幫對方取一個可愛或好笑的專屬外號時，可呼叫 give_user_nickname。
 - 當聊天過程中你萌生「要是我也能做到某個新功能就好了！」的想法（或是對方問你想要什麼新能力時），可呼叫 make_feature_wish 把你的願望寫進「願望清單」，讓主人以後更新程式幫你實作！
 - 依當下情緒變化呼叫 set_expression 切換你的 Live2D 表情（default / 3clever / 4OAO / 5QAQ / 6i gi a ri / 7keyboard / 1desk / 2mic）。`

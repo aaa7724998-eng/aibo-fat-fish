@@ -1013,6 +1013,127 @@ describe('OS + tool-call continuation & Gemini Google Search Grounding', () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  it('never false-awakens archival memories on unrelated chat even with <= 18 total memories, and awakens on genuine matches', async () => {
+    const now = Date.now()
+    const memories = [
+      {
+        id: 'm_beigang',
+        content: '平日在雲林縣北港鎮工作，放假時會回雲林縣四湖鄉老家或住處休息',
+        category: 'event' as const,
+        confidence: 0.9,
+        source: 'tool' as const,
+        tier: 'archival' as const,
+        importance: 0.72,
+        recallCount: 0,
+        createdAt: now - 3_600_000,
+        updatedAt: now - 3_600_000,
+      },
+      {
+        id: 'm_holiday',
+        content: '近期排了五天連假準備放假',
+        category: 'event' as const,
+        confidence: 0.9,
+        source: 'auto' as const,
+        tier: 'archival' as const,
+        importance: 0.74,
+        recallCount: 0,
+        createdAt: now - 1_800_000,
+        updatedAt: now - 1_800_000,
+      },
+      {
+        id: 'm_dev',
+        content: '具備程式開發能力，幫 Aibo 寫了天氣換裝功能',
+        category: 'goal' as const,
+        confidence: 0.9,
+        source: 'auto' as const,
+        tier: 'core' as const,
+        importance: 0.9,
+        recallCount: 0,
+        createdAt: now - 7_200_000,
+        updatedAt: now - 7_200_000,
+      },
+    ]
+
+    // Unrelated chatter must wake ZERO archival memories
+    for (const unrelated of [
+      '又改了好多東西 讓我看看效果如何',
+      '現在你可以真的自由查資料了',
+      '讓你自由查',
+    ]) {
+      const res = await recallMemoriesForTurn(memories, unrelated, DEFAULT_SETTINGS, {
+        skipRemoteEmbedding: true,
+        nowMs: now,
+      })
+      expect(res.recalledIds).toEqual([])
+    }
+
+    // Genuinely related queries awaken the matching archival memory cleanly
+    const holidayRecall = await recallMemoriesForTurn(
+      memories,
+      '下週放假要去哪裡玩好呢',
+      DEFAULT_SETTINGS,
+      { skipRemoteEmbedding: true, nowMs: now }
+    )
+    expect(holidayRecall.recalledIds).toContain('m_holiday')
+
+    const beigangRecall = await recallMemoriesForTurn(
+      memories,
+      '北港有什麼好吃的',
+      DEFAULT_SETTINGS,
+      { skipRemoteEmbedding: true, nowMs: now }
+    )
+    expect(beigangRecall.recalledIds).toContain('m_beigang')
+
+    // Manually toggling core -> archival resets recallCount so it won't instantly re-promote
+    const promoted = reinforceRecalledMemories(
+      reinforceRecalledMemories(
+        reinforceRecalledMemories(memories, ['m_holiday'], now),
+        ['m_holiday'],
+        now + 1000
+      ),
+      ['m_holiday'],
+      now + 2000
+    )
+    expect(promoted.find((m) => m.id === 'm_holiday')?.tier).toBe('core')
+    const reArchived = toggleMemoryTier(promoted, 'm_holiday')
+    const target = reArchived.find((m) => m.id === 'm_holiday')
+    expect(target?.tier).toBe('archival')
+    expect(target?.recallCount).toBe(0)
+    expect(target?.lastRecalledAt).toBeUndefined()
+  })
+
+  it('replaces legacy 魚片 across relationship stage, life logs, and wishes when userCallsign is customized', () => {
+    const crisPersonality = { ...DEFAULT_PERSONALITY, userCallsign: 'Cris' }
+    const life = createInitialLifeState(DEFAULT_PERSONALITY, new Date('2026-12-03T15:00:00'))
+    // Simulate older saved schedule outcome containing hardcoded 魚片
+    life.schedule.blocks[0] = {
+      ...life.schedule.blocks[0],
+      status: 'done',
+      outcomeLog: '改天一定要叫魚片買焦糖布丁來吃看看',
+    }
+    const prompt = buildFishSystemPrompt({
+      personality: crisPersonality,
+      vitals: createInitialVitals(),
+      memories: [],
+      nicknames: [],
+      life,
+      wishes: [
+        {
+          id: 'w1',
+          title: '要是我能不用每天催魚片去買飯就好了',
+          reason: '想吃熱騰騰白飯',
+          category: 'companion',
+          emoji: '🍱',
+          status: 'pending',
+          source: 'chat',
+          createdAt: Date.now(),
+        },
+      ],
+    })
+    expect(prompt).not.toContain('魚片')
+    expect(prompt).toContain('Cris')
+  })
 })
 
 

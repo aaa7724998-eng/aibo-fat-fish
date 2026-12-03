@@ -95,7 +95,8 @@ export async function fetchRealWikiArtifact(
     data.content_urls?.desktop?.page ||
     `https://zh.wikipedia.org/wiki/${encodeURIComponent(title)}`
 
-  const fallbackReview = `本鯨剛在維基百科逛到「${title}」，長知識了！等等一定要拿這個去考魚片 📚✨`
+  const callsign = ctx.personality.userCallsign.trim() || '你'
+  const fallbackReview = `本鯨剛在維基百科逛到「${title}」，長知識了！等等一定要拿這個去考${callsign} 📚✨`
   const fishReview = await writeFishCommentary(
     ctx,
     `你剛剛真的在維基百科隨機逛到了條目「${title}」，內容摘要：「${summary}」。請用你的語氣寫一句有趣的讀後心得或想跟對方炫耀的話！`,
@@ -562,7 +563,8 @@ export function downloadArtifactSvg(title: string, svgMarkup: string): void {
 /**
  * 5. Fish Solo Arcade Game Result (Real score for the user to beat!)
  */
-export function createFishSoloGameArtifact(prevFishBest: number): HobbyArtifact {
+export function createFishSoloGameArtifact(prevFishBest: number, callsign = '你'): HobbyArtifact {
+  const safeCall = callsign.trim() || '你'
   const score = 165 + Math.floor(Math.random() * 195) // 165 ~ 359
   const isNewRecord = score > prevFishBest
   return {
@@ -573,8 +575,8 @@ export function createFishSoloGameArtifact(prevFishBest: number): HobbyArtifact 
     subtitle: isNewRecord ? '🏆 刷新大肥魚個人最高紀錄！' : '🎮 大肥魚自主特訓戰績',
     summary: `本鯨剛剛自己開了一局 30 秒接白飯音遊，成功閃過體重計拿下 ${score} 分！`,
     fishReview: isNewRecord
-      ? `哼哼～本鯨剛剛衝出 ${score} 分新紀錄！魚片敢不敢點「跟她一起玩」來挑戰我？🎮🔥`
-      : `剛熱身打了一局 ${score} 分，差一點就破紀錄了！魚片快來跟本鯨 PK 一把！`,
+      ? `哼哼～本鯨剛剛衝出 ${score} 分新紀錄！${safeCall}敢不敢點「跟她一起玩」來挑戰我？🎮🔥`
+      : `剛熱身打了一局 ${score} 分，差一點就破紀錄了！${safeCall}快來跟本鯨 PK 一把！`,
     badge: `🎮 ${score} 分`,
     score,
     createdAt: Date.now(),
@@ -708,7 +710,7 @@ export async function runRealEntertainmentByKind(
     case 'art':
       return createRealArtworkArtifact(ctx)
     case 'game':
-      return createFishSoloGameArtifact(ctx.fishBestGameScore ?? 0)
+      return createFishSoloGameArtifact(ctx.fishBestGameScore ?? 0, ctx.personality.userCallsign)
     case 'wiki':
     default:
       return fetchRealWikiArtifact(ctx)

@@ -64,8 +64,59 @@ export function normalizeMemoryItem(m: MemoryItem, index = 0): MemoryItem {
   }
 }
 
+const CJK_FILLER_BIGRAMS = new Set([
+  '什麼',
+  '怎麼',
+  '這個',
+  '那個',
+  '一下',
+  '可以',
+  '現在',
+  '真的',
+  '沒有',
+  '不是',
+  '就是',
+  '覺得',
+  '今天',
+  '剛剛',
+  '已經',
+  '東西',
+  '我們',
+  '你們',
+  '自己',
+  '時候',
+  '這樣',
+  '那樣',
+  '好像',
+  '應該',
+  '其實',
+  '然後',
+  '因為',
+  '所以',
+  '但是',
+  '還是',
+  '如果',
+  '一個',
+  '一點',
+  '一些',
+  '知道',
+  '看看',
+  '起來',
+  '出來',
+  '下去',
+  '過了',
+  '好的',
+  '好嗎',
+  '對啊',
+  '是啊',
+  '多少',
+  '好多',
+  '如何',
+  '效果',
+])
+
 /**
- * Extracts CJK character bigrams and lowercase Latin/number tokens for zero-latency semantic overlap.
+ * Extracts informative CJK character bigrams and lowercase Latin/number tokens.
  */
 function extractTokens(text: string): Set<string> {
   const clean = text.toLowerCase().trim()
@@ -84,7 +135,10 @@ function extractTokens(text: string): Set<string> {
         tokens.add(run)
       } else {
         for (let i = 0; i < run.length - 1; i++) {
-          tokens.add(run.slice(i, i + 2))
+          const bg = run.slice(i, i + 2)
+          if (!CJK_FILLER_BIGRAMS.has(bg)) {
+            tokens.add(bg)
+          }
         }
       }
     }
@@ -95,6 +149,8 @@ function extractTokens(text: string): Set<string> {
 
 /**
  * Computes lexical + CJK bigram similarity in [0, 1].
+ * Uses an overlap-weighted coefficient so short specific queries (e.g. "北港有什麼好吃的"
+ * or "放假要幹嘛") match longer memories cleanly while unrelated queries score 0.
  */
 export function computeLexicalSimilarity(query: string, content: string): number {
   const qTokens = extractTokens(query)
@@ -107,9 +163,10 @@ export function computeLexicalSimilarity(query: string, content: string): number
   }
   if (overlap === 0) return 0
 
-  // Dice-like coefficient slightly favoring matching smaller query against concise memories
-  const denom = Math.min(qTokens.size, cTokens.size) + 0.35 * Math.max(qTokens.size, cTokens.size)
-  return Math.min(1, overlap / Math.max(1, denom))
+  const minSize = Math.min(qTokens.size, cTokens.size)
+  const overlapCoeff = overlap / Math.max(1, minSize)
+  const diceCoeff = (2 * overlap) / Math.max(1, qTokens.size + cTokens.size)
+  return Math.min(1, overlapCoeff * 0.72 + diceCoeff * 0.28)
 }
 
 function recencyScore(timestampMs: number, nowMs: number): number {
@@ -120,8 +177,9 @@ function recencyScore(timestampMs: number, nowMs: number): number {
 /**
  * Hippocampus hybrid memory retrieval:
  * - Always keeps high-priority 'core' memories active (up to coreLimit).
- * - Semantically awakens relevant 'archival' memories using 256-dim cosine similarity
- *   + CJK bigram lexical overlap + salience + recency.
+ * - Semantically awakens ONLY genuinely relevant 'archival' memories using a strict
+ *   pure-relevance gate (256-dim cosine similarity and/or lexical overlap) before
+ *   ranking by salience + recency.
  */
 export async function recallMemoriesForTurn(
   rawMemories: MemoryItem[],
@@ -155,7 +213,7 @@ export async function recallMemoriesForTurn(
   const coreIds = new Set(coreMemories.map((m) => m.id))
   const archivalCandidates = normalized.filter((m) => !coreIds.has(m.id))
 
-  if (archivalCandidates.length === 0) {
+  if (archivalCandidates.length === 0 || queryText.trim().length < 2) {
     return {
       coreMemories,
       recalledMemories: [],
@@ -183,26 +241,31 @@ export async function recallMemoriesForTurn(
     const lexical = computeLexicalSimilarity(queryText, m.content)
     const imp = m.importance ?? 0.7
     const rec = recencyScore(m.lastRecalledAt ?? m.updatedAt, nowMs)
-    const recallBoost = Math.min(0.12, (m.recallCount ?? 0) * 0.03)
+    const recallBoost = Math.min(0.1, (m.recallCount ?? 0) * 0.025)
 
-    let score: number
-    if (queryVector && m.embedding && m.embedding.length === queryVector.length) {
-      const cos = Math.max(0, cosineSimilarity(queryVector, m.embedding))
-      score = cos * 0.58 + lexical * 0.22 + imp * 0.1 + rec * 0.06 + recallBoost
-    } else {
-      score = lexical * 0.65 + imp * 0.16 + rec * 0.12 + recallBoost
-    }
+    const hasComparableVector = Boolean(
+      queryVector && m.embedding && m.embedding.length === queryVector.length
+    )
+    const cos = hasComparableVector
+      ? Math.max(0, cosineSimilarity(queryVector!, m.embedding!))
+      : 0
 
-    return { item: m, score, lexical }
+    // Pure relevance gate: importance & recency ONLY rank genuinely relevant hits,
+    // never waking unrelated archival memories on random chatter.
+    const isRelevant = hasComparableVector
+      ? cos >= 0.62 || (cos >= 0.5 && lexical >= 0.08) || lexical >= 0.16
+      : lexical >= 0.08
+
+    const score = hasComparableVector
+      ? cos * 0.62 + lexical * 0.22 + imp * 0.08 + rec * 0.05 + recallBoost
+      : lexical * 0.78 + imp * 0.12 + rec * 0.06 + recallBoost
+
+    return { item: m, score, lexical, cos, isRelevant }
   })
 
-  scored.sort((a, b) => b.score - a.score)
-
-  // If total memories are small (<= 18), include top archival memories naturally;
-  // otherwise awaken only genuinely relevant ones above threshold
-  const threshold = normalized.length <= 18 ? 0.05 : queryVector ? 0.24 : 0.18
   const awakened = scored
-    .filter((s) => s.score >= threshold)
+    .filter((s) => s.isRelevant)
+    .sort((a, b) => b.score - a.score)
     .slice(0, recalledLimit)
     .map((s) => s.item)
 
@@ -249,7 +312,13 @@ export function toggleMemoryTier(memories: MemoryItem[], id: string): MemoryItem
     return {
       ...m,
       tier: nextTier,
-      importance: nextTier === 'core' ? Math.max(0.88, m.importance ?? 0.88) : Math.min(0.75, m.importance ?? 0.7),
+      // Reset recall counter when manually archiving so promotion requires 3 genuine new recalls
+      recallCount: nextTier === 'archival' ? 0 : m.recallCount,
+      lastRecalledAt: nextTier === 'archival' ? undefined : m.lastRecalledAt,
+      importance:
+        nextTier === 'core'
+          ? Math.max(0.88, m.importance ?? 0.88)
+          : Math.min(0.75, m.importance ?? 0.7),
       updatedAt: Date.now(),
     }
   })

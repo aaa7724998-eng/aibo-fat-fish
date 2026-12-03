@@ -741,9 +741,21 @@ export default function App() {
       let toolNicknameAdded = ''
       let apiTokensTotal = 0
       let toolWishAdded = ''
+      const executedWebSearches: string[] = []
 
       try {
         const recall = await recallMemoriesForTurn(snap.memories, userMsg.content, snap.settings)
+        const recalledSnippets = recall.recalledMemories.map((m) =>
+          m.content.length > 26 ? `${m.content.slice(0, 26)}…` : m.content
+        )
+        if (recalledSnippets.length > 0) {
+          setState((prev) => ({
+            ...prev,
+            messages: prev.messages.map((m) =>
+              m.id === assistantId ? { ...m, recalledMemories: recalledSnippets } : m
+            ),
+          }))
+        }
 
         await streamFishReply({
           settings: snap.settings,
@@ -820,6 +832,15 @@ export default function App() {
               setState((prev) => ({ ...prev, activeExpression: expr }))
             },
             onWebSearch: (label) => {
+              if (!executedWebSearches.includes(label)) {
+                executedWebSearches.push(label)
+              }
+              setState((prev) => ({
+                ...prev,
+                messages: prev.messages.map((m) =>
+                  m.id === assistantId ? { ...m, webSearches: [...executedWebSearches] } : m
+                ),
+              }))
               showToast(`🌐 ${snap.personality.fishName} 正在${label}…`)
             },
           },
@@ -858,6 +879,8 @@ export default function App() {
                     content: finalParsed.spoken || rawText.trim(),
                     innerOs: finalParsed.innerOs || undefined,
                     tokensUsed,
+                    recalledMemories: recalledSnippets.length > 0 ? recalledSnippets : undefined,
+                    webSearches: executedWebSearches.length > 0 ? executedWebSearches : undefined,
                     isStreaming: false,
                   }
                 : m

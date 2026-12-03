@@ -36,7 +36,7 @@ const STARTER_PROMPTS = [
   '哈囉！我們從零開始認識吧，你想先知道我什麼？',
   '你這條藍色大肥魚，最近是不是又偷吃白飯變胖了？',
   '今天有點累，陪我一起摸魚聊五分鐘吧',
-  '幫我取一個專屬魚片外號！',
+  '幫我取一個專屬外號！',
 ]
 
 function MessageOsDrawer({
@@ -206,6 +206,29 @@ export function ChatView({
 
             {messages.map((msg) => (
               <div key={msg.id} className={`msg-row ${msg.role}`}>
+                {msg.role === 'assistant' &&
+                  ((msg.recalledMemories && msg.recalledMemories.length > 0) ||
+                    (msg.webSearches && msg.webSearches.length > 0)) && (
+                    <div className="msg-meta-badges">
+                      {msg.webSearches?.map((label) => (
+                        <span key={label} className="msg-meta-pill web">
+                          🌐 已{label}
+                        </span>
+                      ))}
+                      {msg.recalledMemories && msg.recalledMemories.length > 0 && (
+                        <span
+                          className="msg-meta-pill recall"
+                          title={msg.recalledMemories.join('\n')}
+                        >
+                          🧠 喚醒記憶：{msg.recalledMemories[0]}
+                          {msg.recalledMemories.length > 1
+                            ? ` 等 ${msg.recalledMemories.length} 條`
+                            : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                 {msg.role === 'assistant' && msg.innerOs && (
                   <MessageOsDrawer innerOs={msg.innerOs} defaultOpen={showInnerOsByDefault} />
                 )}

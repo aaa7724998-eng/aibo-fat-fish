@@ -67,22 +67,28 @@ async function fetchGeminiEmbedding(
   taskType: 'query' | 'document',
   signal: AbortSignal
 ): Promise<EmbeddingResult | null> {
-  const models = ['gemini-embedding-001', 'text-embedding-004']
-  for (const model of models) {
+  const models: Array<{ id: string; supportsTaskType: boolean }> = [
+    { id: 'gemini-embedding-001', supportsTaskType: true },
+    { id: 'gemini-embedding-2', supportsTaskType: false },
+  ]
+  for (const { id: model, supportsTaskType } of models) {
     try {
       const endpoint = `${baseUrl}/v1beta/models/${model}:embedContent?key=${encodeURIComponent(
         apiKey
       )}`
+      const payload: Record<string, unknown> = {
+        model: `models/${model}`,
+        content: { parts: [{ text }] },
+        outputDimensionality: VECTOR_DIMENSIONS,
+      }
+      if (supportsTaskType) {
+        payload.taskType = taskType === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT'
+      }
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal,
-        body: JSON.stringify({
-          model: `models/${model}`,
-          content: { parts: [{ text }] },
-          taskType: taskType === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT',
-          outputDimensionality: VECTOR_DIMENSIONS,
-        }),
+        body: JSON.stringify(payload),
       })
       if (!res.ok) {
         if (res.status === 404 || res.status === 400) continue

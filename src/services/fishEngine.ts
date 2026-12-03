@@ -27,8 +27,9 @@ export interface TimeSlotInfo {
 
 export const TOKENS_PER_RICE_BOWL = 400
 
-export function getTimeSlotInfo(now = new Date()): TimeSlotInfo {
+export function getTimeSlotInfo(now = new Date(), callsign = '你'): TimeSlotInfo {
   const hour = now.getHours()
+  const safeCall = callsign.trim() || '你'
   const dateStr = now.toLocaleDateString('zh-TW', {
     month: 'long',
     day: 'numeric',
@@ -57,7 +58,7 @@ export function getTimeSlotInfo(now = new Date()): TimeSlotInfo {
   if (hour >= 22 || hour < 2) {
     return { slot: '深夜', vibe: '世界安靜了，內心戲特別容易跑出來', full: `${dateStr} 深夜 ${timeStr}`, hour }
   }
-  return { slot: '凌晨', vibe: '抓包魚片還沒睡，又想唸你又捨不得走', full: `${dateStr} 凌晨 ${timeStr}`, hour }
+  return { slot: '凌晨', vibe: `抓包${safeCall}還沒睡，又想唸你又捨不得走`, full: `${dateStr} 凌晨 ${timeStr}`, hour }
 }
 
 export function createInitialVitals(now = Date.now()): FishVitals {
@@ -114,15 +115,17 @@ export function getWeightStage(weightKg: number): WeightStageInfo {
 export function getRelationshipStage(
   memoryCount: number,
   totalTurns: number,
-  firstMetAt: number
+  firstMetAt: number,
+  callsign?: string
 ): RelationshipStageInfo {
   const days = Math.max(1, Math.floor((Date.now() - firstMetAt) / 86_400_000) + 1)
   const score = memoryCount * 6 + totalTurns * 2 + (days - 1) * 4
+  const partnerTerm = callsign?.trim() && callsign.trim() !== '魚片' ? '搭檔' : '魚片'
 
   if (score < 14) {
     return {
       level: 1,
-      label: '初見陌生魚片',
+      label: `初見陌生${partnerTerm}`,
       hint: '她對你還幾乎一無所知，多聊幾句讓她開始記住你吧！',
       progressPct: Math.min(100, Math.round((score / 14) * 100)),
     }
@@ -130,7 +133,7 @@ export function getRelationshipStage(
   if (score < 40) {
     return {
       level: 2,
-      label: '剛混熟的魚片',
+      label: `剛混熟的${partnerTerm}`,
       hint: '開始摸清你的作息和喜好，偶爾會偷偷幫你取外號。',
       progressPct: Math.min(100, Math.round(((score - 14) / 26) * 100)),
     }
@@ -153,7 +156,7 @@ export function getRelationshipStage(
   }
   return {
     level: 5,
-    label: '深海靈魂魚片',
+    label: `深海靈魂${partnerTerm}`,
     hint: '從零養到懂你的專屬大肥魚，默契拉滿。',
     progressPct: 100,
   }

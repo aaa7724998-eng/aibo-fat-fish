@@ -124,7 +124,7 @@ const FISH_TOOLS: ToolSpec[] = [
     parameters: {
       type: 'object',
       properties: {
-        nickname: { type: 'string', description: '2 到 6 個字的外號，例如「熬夜魚片」「白飯供給站」' },
+        nickname: { type: 'string', description: '2 到 6 個字的外號，例如「夜貓工程師」「白飯供給站」' },
         reason: { type: 'string', description: '為什麼取這個外號的簡短理由' },
       },
       required: ['nickname', 'reason'],

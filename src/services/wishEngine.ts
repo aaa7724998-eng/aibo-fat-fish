@@ -260,22 +260,27 @@ ${buildPersonalityDirectives(params.personality)}
   }
 }
 
-export function summarizeWishesForPrompt(wishes: FishWish[] | undefined): string {
+export function summarizeWishesForPrompt(
+  wishes: FishWish[] | undefined,
+  callsign = '魚片'
+): string {
   if (!wishes || wishes.length === 0) return ''
+  const safeCall = callsign.trim() || '魚片'
+  const clean = (s: string) => (safeCall === '魚片' ? s : s.replaceAll('魚片', safeCall))
   const pending = wishes.filter((w) => w.status === 'pending' || w.status === 'building').slice(0, 5)
   const fulfilled = wishes.filter((w) => w.status === 'fulfilled').slice(0, 4)
   const lines: string[] = []
   if (pending.length > 0) {
     lines.push(
       `- 你目前偷偷寫在願望清單上的夢想（希望主人以後幫你更新程式加上）：${pending
-        .map((w) => `${w.emoji}「${w.title}」${w.status === 'building' ? '(開發中!)' : ''}`)
+        .map((w) => `${w.emoji}「${clean(w.title)}」${w.status === 'building' ? '(開發中!)' : ''}`)
         .join('、')}`
     )
   }
   if (fulfilled.length > 0) {
     lines.push(
       `- 主人已經真的寫程式幫你實現的願望（你心裡超感激！）：${fulfilled
-        .map((w) => `${w.emoji}「${w.title}」`)
+        .map((w) => `${w.emoji}「${clean(w.title)}」`)
         .join('、')}`
     )
   }

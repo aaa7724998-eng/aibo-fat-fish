@@ -169,6 +169,10 @@ export interface ChatMessage {
   expression?: ExpressionId
   images?: ChatImage[]
   tokensUsed?: number
+  /** Archival memory snippets genuinely awakened by Hippocampus on this turn */
+  recalledMemories?: string[]
+  /** Live web search labels actually executed by tools on this turn */
+  webSearches?: string[]
   createdAt: number
   isError?: boolean
   isStreaming?: boolean

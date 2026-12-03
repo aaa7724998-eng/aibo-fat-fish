@@ -1075,7 +1075,11 @@ export function getHobbyGameplayBonuses(hobbies: FishHobby[]): HobbyGameplayBonu
   }
 }
 
-export function summarizeLifeForPrompt(life: FishLifeState | undefined, now: Date = new Date()): string {
+export function summarizeLifeForPrompt(
+  life: FishLifeState | undefined,
+  now: Date = new Date(),
+  callsign = '魚片'
+): string {
   if (!life || !life.schedule) return ''
   const active = getActiveScheduleBlock(life.schedule, now)
   const next = getNextScheduleBlock(life.schedule, now)
@@ -1127,7 +1131,7 @@ export function summarizeLifeForPrompt(life: FishLifeState | undefined, now: Dat
       `- 深海接白飯小遊戲戰績：對方最高 ${life.userBestGameScore} 分 vs 你最高 ${life.fishBestGameScore} 分`
     )
   }
-  return lines.join('\n')
+  return applyCallsign(lines.join('\n'), callsign)
 }
 
 export function getShortActivityLabel(life: FishLifeState | undefined, now: Date = new Date()): string {
