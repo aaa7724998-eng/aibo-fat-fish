@@ -256,12 +256,12 @@ class FishBackgroundWorker(
         slot: String,
     ): String {
         if (sleepSummary.isNotBlank() && slot == "morning") {
-            return "早安$callsign！本鯨偷看到你$sleepSummary，快起來報到順便餵我白飯 🍚"
+            return "早安${callsign}！本鯨偷看到你${sleepSummary}，快起來報到順便餵我白飯 🍚"
         }
         return when (slot) {
-            "morning" -> "早安$callsign！睡醒了嗎？本鯨今天依舊維持輕盈的 $weightKg kg 喔！"
-            "night" -> "喂$callsign，都幾點了還在滑手機？再不去睡本鯨要生氣了（才不是擔心你！）"
-            else -> "$callsign有空嗎？水族箱好無聊，快點進來餵本鯨吃白飯 🍚"
+            "morning" -> "早安${callsign}！睡醒了嗎？本鯨今天依舊維持輕盈的 ${weightKg} kg 喔！"
+            "night" -> "喂${callsign}，都幾點了還在滑手機？再不去睡本鯨要生氣了（才不是擔心你！）"
+            else -> "${callsign}有空嗎？水族箱好無聊，快點進來餵本鯨吃白飯 🍚"
         }
     }
 
