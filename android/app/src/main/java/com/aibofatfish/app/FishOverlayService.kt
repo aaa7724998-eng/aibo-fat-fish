@@ -1036,6 +1036,7 @@ class FishOverlayService : Service() {
         val weightKg = prefs.getString("weightKg", "38.0") ?: "38.0"
         val lastPush = prefs.getString("lastAiPushText", "") ?: ""
         val currentActivity = prefs.getString("currentActivity", "") ?: ""
+        val weatherSummary = prefs.getString("weatherSummary", "") ?: ""
         val pool = mutableListOf(
             "盯——${callsign}又在摸魚滑手機對吧 🫧",
             "提醒一下，本鯨現在 ${weightKg} kg 絕對不是胖，是水腫！",
@@ -1046,6 +1047,13 @@ class FishOverlayService : Service() {
         if (currentActivity.isNotBlank()) {
             pool.add("本鯨現在的自主行程是【${currentActivity}】喔！${callsign}要不要進來探班陪我玩？✨")
             pool.add("剛剛正在認真執行【${currentActivity}】，才不是在螢幕旁邊發呆呢 🫧")
+        }
+        if (weatherSummary.isNotBlank()) {
+            if (weatherSummary.contains("雨") || weatherSummary.contains("☂️")) {
+                pool.add("外面現在【${weatherSummary}】，本鯨都撐起透明小雨傘了，${callsign}出門記得帶傘喔！☔")
+            } else {
+                pool.add("看了一下外面天氣是【${weatherSummary}】！出門別忘了照顧好自己喔 ✨")
+            }
         }
         if (lastPush.isNotBlank()) pool.add(lastPush)
         return pool.random()

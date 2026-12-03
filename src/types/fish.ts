@@ -320,6 +320,39 @@ export interface FishWish {
   fulfilledAt?: number
 }
 
+export type WeatherCondition =
+  | 'sunny'
+  | 'cloudy'
+  | 'rainy'
+  | 'storm'
+  | 'snowy'
+  | 'clear_night'
+
+export type WeatherAccessoryMode = 'auto' | 'umbrella' | 'sunglasses' | 'none'
+
+export interface WeatherSnapshot {
+  city: string
+  latitude: number
+  longitude: number
+  temperatureC: number
+  apparentC: number
+  weatherCode: number
+  condition: WeatherCondition
+  conditionLabel: string
+  emoji: string
+  isDay: boolean
+  precipProbPct: number
+  windKmh: number
+  updatedAt: number
+  source: 'gps' | 'ip' | 'manual'
+}
+
+export interface WeatherState {
+  current: WeatherSnapshot | null
+  accessoryMode: WeatherAccessoryMode
+  manualCity: string
+}
+
 export type NavTab = 'chat' | 'sleep' | 'moments' | 'memory' | 'lab'
 
 export interface AppPersistedState {
@@ -330,6 +363,7 @@ export interface AppPersistedState {
   vitals: FishVitals
   sleep: SleepState
   life: FishLifeState
+  weather: WeatherState
   wishes: FishWish[]
   memories: MemoryItem[]
   nicknames: NicknameRecord[]

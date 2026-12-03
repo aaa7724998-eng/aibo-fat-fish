@@ -18,6 +18,7 @@ import { MomentsView } from './components/MomentsView'
 import { PersonalityLabView } from './components/PersonalityLabView'
 import { SettingsModal } from './components/SettingsModal'
 import { SleepView } from './components/SleepView'
+import { WeatherModal } from './components/WeatherModal'
 import { WishlistView } from './components/WishlistView'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
 import { useAppUpdater } from './hooks/useAppUpdater'
@@ -63,6 +64,11 @@ import {
   parseImportedBackup,
   serializeBackupForExport,
 } from './services/storage'
+import {
+  fetchPhoneWeather,
+  getWeatherFishReminder,
+  resolveActiveAccessory,
+} from './services/weatherService'
 import { formatWishDevPrompt, generateFishWish } from './services/wishEngine'
 import type {
   AppPersistedState,
@@ -78,6 +84,7 @@ import type {
   PersonalitySnapshot,
   ScheduleBlock,
   SleepSession,
+  WeatherAccessoryMode,
   WishCategory,
   WishStatus,
 } from './types/fish'
@@ -100,6 +107,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('chat')
   const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'wishes' | 'moments'>('schedule')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [weatherModalOpen, setWeatherModalOpen] = useState(false)
+  const [isRefreshingWeather, setIsRefreshingWeather] = useState(false)
   const [miniGameOpen, setMiniGameOpen] = useState(false)
   const [runningRealKind, setRunningRealKind] = useState<ArtifactKind | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
@@ -144,6 +153,126 @@ export default function App() {
     handleCheckUpdate,
     handleInstallUpdate,
   } = useAppUpdater(showToast)
+
+  // Auto-sense live phone weather on boot (if missing or >30min stale) and pop umbrella warning if raining
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const cur = stateRef.current.weather?.current
+      const manualCity = stateRef.current.weather?.manualCity || ''
+      const isFresh = cur && Date.now() - cur.updatedAt < 30 * 60_000
+      if (isFresh) return
+      void fetchPhoneWeather({ manualCity, preferGps: !manualCity })
+        .then((snap) => {
+          setState((prev) => ({
+            ...prev,
+            weather: {
+              ...prev.weather,
+              current: snap,
+            },
+          }))
+          if (snap.condition === 'rainy' || snap.condition === 'storm' || snap.precipProbPct >= 65) {
+            const reminder = getWeatherFishReminder({
+              ...stateRef.current.weather,
+              current: snap,
+            })
+            if (reminder) setStageBubble(reminder)
+          }
+        })
+        .catch(() => {
+          // silent offline fail
+        })
+    }, 1800)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  const handleRefreshWeatherAuto = useCallback(async () => {
+    if (isRefreshingWeather) return
+    setIsRefreshingWeather(true)
+    try {
+      const snap = await fetchPhoneWeather({ preferGps: true })
+      const nextWeather = {
+        ...stateRef.current.weather,
+        manualCity: '',
+        current: snap,
+      }
+      setState((prev) => ({
+        ...prev,
+        weather: nextWeather,
+      }))
+      const reminder = getWeatherFishReminder(nextWeather)
+      if (reminder) setStageBubble(reminder)
+      showToast(`${snap.emoji} 已感應 ${snap.city} 即時天氣：${snap.temperatureC}°C ${snap.conditionLabel}`)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '天氣感應失敗')
+    } finally {
+      setIsRefreshingWeather(false)
+    }
+  }, [isRefreshingWeather, showToast])
+
+  const handleSelectWeatherCity = useCallback(
+    async (city: string) => {
+      if (isRefreshingWeather) return
+      setIsRefreshingWeather(true)
+      try {
+        const snap = await fetchPhoneWeather({ manualCity: city, preferGps: false })
+        const nextWeather = {
+          ...stateRef.current.weather,
+          manualCity: snap.city,
+          current: snap,
+        }
+        setState((prev) => ({
+          ...prev,
+          weather: nextWeather,
+        }))
+        const reminder = getWeatherFishReminder(nextWeather)
+        if (reminder) setStageBubble(reminder)
+        showToast(`${snap.emoji} 已切換至 ${snap.city}：${snap.temperatureC}°C ${snap.conditionLabel}`)
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '查詢城市天氣失敗')
+      } finally {
+        setIsRefreshingWeather(false)
+      }
+    },
+    [isRefreshingWeather, showToast]
+  )
+
+  const handleChangeAccessoryMode = useCallback(
+    (mode: WeatherAccessoryMode) => {
+      const nextWeather = {
+        ...stateRef.current.weather,
+        accessoryMode: mode,
+      }
+      setState((prev) => ({
+        ...prev,
+        activeExpression: mode === 'sunglasses' ? '3clever' : mode === 'umbrella' ? '4OAO' : prev.activeExpression,
+        weather: nextWeather,
+      }))
+      const acc = resolveActiveAccessory(nextWeather)
+      if (mode === 'umbrella') {
+        setStageBubble('☂️ 透明小雨傘打開囉！下雨天有本鯨陪你撐傘就不怕淋濕啦～')
+      } else if (mode === 'sunglasses') {
+        setStageBubble('🕶️ 墨鏡一戴誰都不愛！這就是深海最酷炫的大肥魚 ✨')
+      } else if (mode === 'auto') {
+        setStageBubble(
+          acc === 'umbrella'
+            ? '✨ 已切換自動跟天氣換裝：現在有雨，透明小雨傘自動開啟 ☂️'
+            : acc === 'sunglasses'
+              ? '✨ 已切換自動跟天氣換裝：太陽好大，酷炫墨鏡自動戴上 🕶️'
+              : '✨ 已切換自動跟天氣換裝！下雨時會自動撐傘、出太陽會戴墨鏡喔～'
+        )
+      }
+      showToast(
+        mode === 'auto'
+          ? '✨ 已設為自動跟隨即時天氣換裝'
+          : mode === 'umbrella'
+            ? '☂️ 已換上透明小雨傘！'
+            : mode === 'sunglasses'
+              ? '🕶️ 已戴上酷炫墨鏡！'
+              : '🫧 已先卸下配件'
+      )
+    },
+    [showToast]
+  )
 
   const addMemoryItem = useCallback(
     (content: string, category: MemoryCategory, source: 'auto' | 'tool' | 'manual') => {
@@ -437,6 +566,7 @@ export default function App() {
           nicknames: snap.nicknames,
           sleepSessions: snap.sleep.sessions,
           life: snap.life,
+          weather: snap.weather,
           wishes: snap.wishes,
           messages: historyForModel,
           signal: controller.signal,
@@ -1276,6 +1406,7 @@ export default function App() {
             live2dEnabled={state.settings.live2dEnabled}
             activeExpression={state.activeExpression}
             vitals={state.vitals}
+            weather={state.weather}
             bubbleText={stageBubble}
             isSpeaking={isStreaming}
             paused={activeTab !== 'chat'}
@@ -1285,6 +1416,7 @@ export default function App() {
               setLifeSubTab('schedule')
               setActiveTab('moments')
             }}
+            onOpenWeather={() => setWeatherModalOpen(true)}
             onChangeStageMode={setStageMode}
             onClearBubble={() => setStageBubble('')}
             onSelectExpression={(expr: ExpressionId) =>
@@ -1610,6 +1742,17 @@ export default function App() {
         onFinishRound={handleFinishMiniGame}
         onShareResult={handleShareGameResult}
         onClose={() => setMiniGameOpen(false)}
+      />
+
+      <WeatherModal
+        open={weatherModalOpen}
+        fishName={state.personality.fishName}
+        weather={state.weather}
+        isRefreshing={isRefreshingWeather}
+        onRefreshAuto={() => void handleRefreshWeatherAuto()}
+        onSelectCity={(city) => void handleSelectWeatherCity(city)}
+        onChangeAccessoryMode={handleChangeAccessoryMode}
+        onClose={() => setWeatherModalOpen(false)}
       />
     </div>
   )

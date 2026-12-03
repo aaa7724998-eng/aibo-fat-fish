@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { EXPRESSIONS, getExpressionMeta } from '../config/expressions'
 import { getWeightStage } from '../services/fishEngine'
 import { hapticFeed, hapticPet, hapticTap } from '../services/nativeBridge'
-import type { ExpressionId, FishVitals } from '../types/fish'
+import { resolveActiveAccessory } from '../services/weatherService'
+import type { ExpressionId, FishVitals, WeatherState } from '../types/fish'
 
 export type StageMode = 'hero' | 'compact' | 'collapsed'
 
@@ -21,12 +22,14 @@ interface FishStageProps {
   live2dEnabled: boolean
   activeExpression: ExpressionId
   vitals: FishVitals
+  weather?: WeatherState
   bubbleText: string
   isSpeaking: boolean
   paused?: boolean
   stageMode: StageMode
   currentActivityLabel?: string
   onOpenLifeSchedule?: () => void
+  onOpenWeather?: () => void
   onChangeStageMode: (mode: StageMode) => void
   onClearBubble: () => void
   onSelectExpression: (expr: ExpressionId) => void
@@ -90,12 +93,14 @@ export function FishStage({
   live2dEnabled,
   activeExpression,
   vitals,
+  weather,
   bubbleText,
   isSpeaking,
   paused = false,
   stageMode,
   currentActivityLabel,
   onOpenLifeSchedule,
+  onOpenWeather,
   onChangeStageMode,
   onClearBubble,
   onSelectExpression,
@@ -459,135 +464,275 @@ export function FishStage({
         </div>
       ) : (
         <>
-          <div ref={stageWrapRef} className="stage-canvas-wrap">
-            {bubbleText ? (
-              <div className="stage-bubble" role="status">
-                {bubbleText}
-              </div>
-            ) : (
-              <div className="stage-rank-hud">
-                <div className="rank-top-line">
-                  <span className="rank-lv-badge">Lv.{weightStage.level}</span>
-                  <span>{weightStage.label}</span>
+          {(() => {
+            const activeAccessory = resolveActiveAccessory(weather)
+            const cond = weather?.current?.condition
+            const showRain =
+              cond === 'rainy' || cond === 'storm' || weather?.accessoryMode === 'umbrella'
+            const showSun =
+              (cond === 'sunny' && weather?.current?.isDay) ||
+              weather?.accessoryMode === 'sunglasses'
+            const showSnow = cond === 'snowy'
+
+            return (
+              <div ref={stageWrapRef} className={`stage-canvas-wrap ${showRain ? 'wx-rainy' : ''}`}>
+                {/* Real Weather Atmosphere Layer (pointer-events: none) */}
+                {showRain && (
+                  <div className="wx-rain-layer" aria-hidden="true">
+                    {Array.from({ length: 18 }).map((_, idx) => (
+                      <span
+                        key={idx}
+                        className="wx-raindrop"
+                        style={{
+                          left: `${(idx * 17 + 5) % 98}%`,
+                          animationDelay: `${(idx % 6) * 0.22}s`,
+                          animationDuration: `${0.75 + (idx % 4) * 0.16}s`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {showSun && <div className="wx-sunbeam-layer" aria-hidden="true" />}
+
+                {showSnow && (
+                  <div className="wx-snow-layer" aria-hidden="true">
+                    {Array.from({ length: 12 }).map((_, idx) => (
+                      <span
+                        key={idx}
+                        className="wx-snowflake"
+                        style={{
+                          left: `${(idx * 19 + 4) % 94}%`,
+                          animationDelay: `${(idx % 5) * 0.45}s`,
+                        }}
+                      >
+                        ❄
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {bubbleText ? (
+                  <div className="stage-bubble" role="status">
+                    {bubbleText}
+                  </div>
+                ) : (
+                  <div className="stage-left-hud">
+                    <div className="stage-rank-hud">
+                      <div className="rank-top-line">
+                        <span className="rank-lv-badge">Lv.{weightStage.level}</span>
+                        <span>{weightStage.label}</span>
+                      </div>
+                      <div className="rank-bar-track">
+                        <div className="rank-bar-fill" style={{ width: `${weightStage.progressPct}%` }} />
+                      </div>
+                    </div>
+
+                    {onOpenWeather && (
+                      <button
+                        type="button"
+                        className="weather-stage-pill"
+                        onClick={onOpenWeather}
+                        title="查看即時天氣與切換透明雨傘／墨鏡"
+                      >
+                        {weather?.current ? (
+                          <>
+                            <span>{weather.current.emoji}</span>
+                            <span>
+                              {weather.current.city} {weather.current.temperatureC}°C
+                            </span>
+                            {activeAccessory === 'umbrella' && <span>☂️</span>}
+                            {activeAccessory === 'sunglasses' && <span>🕶️</span>}
+                          </>
+                        ) : (
+                          <span>🌦️ 感應天氣</span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {ricePopKey > 0 && (
+                  <>
+                    <div key={`arc_${ricePopKey}`} className="rice-throw-arc">
+                      🍚
+                    </div>
+                    <div key={`pop_${ricePopKey}`} className="floating-rice-pop">
+                      +1 碗白飯 🍚
+                    </div>
+                  </>
+                )}
+
+                {particles.map((p) => (
+                  <span
+                    key={p.id}
+                    className="tap-particle"
+                    style={
+                      {
+                        left: `${p.x}px`,
+                        top: `${p.y}px`,
+                        '--dx': `${p.dx}px`,
+                        '--dy': `${p.dy}px`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {p.emoji}
+                  </span>
+                ))}
+
+                <div className="stage-top-controls">
+                  <button
+                    type="button"
+                    className="game-chip-btn rice"
+                    onClick={handleFeed}
+                    title="投餵一碗白飯"
+                  >
+                    <Utensils size={12} /> 餵白飯
+                  </button>
+                  <button
+                    type="button"
+                    className="game-chip-btn"
+                    onClick={onToggleLive2d}
+                    title="切換 Live2D / 輕量頭像"
+                  >
+                    <Sparkles size={12} /> {live2dEnabled ? 'Live2D' : '輕量圖'}
+                  </button>
+                  <button
+                    type="button"
+                    className="game-chip-btn"
+                    onClick={() => onChangeStageMode(stageMode === 'hero' ? 'compact' : 'collapsed')}
+                    aria-label="縮放舞台"
+                  >
+                    <ChevronUp size={13} /> {stageMode === 'hero' ? '縮小' : '收合'}
+                  </button>
                 </div>
-                <div className="rank-bar-track">
-                  <div className="rank-bar-fill" style={{ width: `${weightStage.progressPct}%` }} />
+
+                {live2dEnabled && modelStatus !== 'fallback' ? (
+                  <div
+                    ref={hostRef}
+                    className={`stage-canvas-host ${jellyAnim ? 'jelly' : ''}`}
+                    onPointerDown={handlePointerDown}
+                    onPointerUp={handlePointerUp}
+                    onPointerLeave={cancelLongPress}
+                    onPointerCancel={cancelLongPress}
+                    title="短按戳戳・長按摸頭！"
+                  />
+                ) : (
+                  <div
+                    className="stage-fallback"
+                    onPointerDown={handlePointerDown}
+                    onPointerUp={handlePointerUp}
+                    onPointerLeave={cancelLongPress}
+                    onPointerCancel={cancelLongPress}
+                  >
+                    <img
+                      src="./icons/aibo-icon.png"
+                      alt={fishName}
+                      className={`stage-fallback-avatar ${jellyAnim ? 'jelly' : ''}`}
+                      style={{
+                        transform: jellyAnim ? undefined : `scaleX(${weightStage.scaleFactor})`,
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* Translucent Clear Japanese Umbrella Accessory */}
+                {activeAccessory === 'umbrella' && (
+                  <div className="wx-accessory-umbrella" aria-hidden="true">
+                    <svg viewBox="0 0 180 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <defs>
+                        <linearGradient id="clearDome" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.72" />
+                          <stop offset="48%" stopColor="#bae6fd" stopOpacity="0.44" />
+                          <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.34" />
+                        </linearGradient>
+                      </defs>
+                      {/* Ferrule tip */}
+                      <path d="M90 12 L90 24" stroke="#e2e8f0" strokeWidth="3.2" strokeLinecap="round" />
+                      {/* Translucent vinyl dome */}
+                      <path
+                        d="M18 82 C22 36 52 20 90 20 C128 20 158 36 162 82 C142 74 126 75 112 83 C98 74 82 74 68 83 C54 75 38 74 18 82 Z"
+                        fill="url(#clearDome)"
+                        stroke="#e0f2fe"
+                        strokeWidth="2.4"
+                      />
+                      {/* Ribs */}
+                      <path d="M90 21 C74 36 68 58 68 82" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.6" />
+                      <path d="M90 21 C106 36 112 58 112 82" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.6" />
+                      {/* Glossy shine highlight */}
+                      <path
+                        d="M44 50 C52 36 66 29 79 27"
+                        stroke="#ffffff"
+                        strokeOpacity="0.82"
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                      />
+                      {/* Cute sliding water beads */}
+                      <circle cx="48" cy="64" r="2.6" fill="#ffffff" fillOpacity="0.88" />
+                      <circle cx="132" cy="58" r="2.3" fill="#ffffff" fillOpacity="0.82" />
+                      <circle cx="118" cy="44" r="1.9" fill="#e0f2fe" fillOpacity="0.9" />
+                      {/* Clear shaft + white J-handle */}
+                      <path d="M90 79 L90 124 C90 136 105 136 105 125" stroke="#f8fafc" strokeWidth="3.4" strokeLinecap="round" />
+                    </svg>
+                  </div>
+                )}
+
+                {/* Cool Anime Sunglasses Accessory */}
+                {activeAccessory === 'sunglasses' && (
+                  <div className="wx-accessory-sunglasses" aria-hidden="true">
+                    <svg viewBox="0 0 140 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <defs>
+                        <linearGradient id="lensGrad" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#0f172a" />
+                          <stop offset="55%" stopColor="#1e3a8a" />
+                          <stop offset="100%" stopColor="#0284c7" />
+                        </linearGradient>
+                      </defs>
+                      {/* Bridge & frame */}
+                      <path d="M60 22 Q70 16 80 22" stroke="#38bdf8" strokeWidth="4" strokeLinecap="round" />
+                      <rect x="10" y="10" width="52" height="34" rx="14" fill="url(#lensGrad)" stroke="#7dd3fc" strokeWidth="3.2" />
+                      <rect x="78" y="10" width="52" height="34" rx="14" fill="url(#lensGrad)" stroke="#7dd3fc" strokeWidth="3.2" />
+                      {/* Lens glossy glint */}
+                      <path d="M22 36 L38 16" stroke="#ffffff" strokeOpacity="0.68" strokeWidth="4" strokeLinecap="round" />
+                      <path d="M32 36 L44 21" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="2.5" strokeLinecap="round" />
+                      <path d="M90 36 L106 16" stroke="#ffffff" strokeOpacity="0.68" strokeWidth="4" strokeLinecap="round" />
+                      <path d="M100 36 L112 21" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="2.5" strokeLinecap="round" />
+                      {/* Sparkle */}
+                      <path d="M126 6 L128 12 L134 14 L128 16 L126 22 L124 16 L118 14 L124 12 Z" fill="#fef08a" />
+                    </svg>
+                  </div>
+                )}
+
+                {stageMode === 'hero' &&
+                  (currentActivityLabel ? (
+                    <button
+                      type="button"
+                      className="stage-hint-pill stage-activity-pill"
+                      onClick={onOpenLifeSchedule}
+                      title="查看大肥魚今日自主行程表"
+                    >
+                      <span className="life-live-dot" />
+                      <span>正在：{currentActivityLabel} ▸</span>
+                    </button>
+                  ) : (
+                    <div className="stage-hint-pill">👆 輕戳互動 · 長按摸頭 💗</div>
+                  ))}
+
+                <div className="stage-vitals-strip">
+                  <div className="vitals-badges">
+                    <span className="vital-tag mono">{vitals.weightKg.toFixed(1)} kg</span>
+                    <span className="vital-tag rice mono">
+                      🍚 今日 {vitals.riceBowlsToday.toFixed(1)} 碗
+                    </span>
+                    <span className="vital-tag pink">♥ {vitals.moodLabel.split('・')[0]}</span>
+                  </div>
+                  <span className="vital-tag mono" style={{ color: 'var(--whale)' }}>
+                    飽 {Math.round(vitals.fullness)}%
+                  </span>
                 </div>
               </div>
-            )}
-
-            {ricePopKey > 0 && (
-              <>
-                <div key={`arc_${ricePopKey}`} className="rice-throw-arc">
-                  🍚
-                </div>
-                <div key={`pop_${ricePopKey}`} className="floating-rice-pop">
-                  +1 碗白飯 🍚
-                </div>
-              </>
-            )}
-
-            {particles.map((p) => (
-              <span
-                key={p.id}
-                className="tap-particle"
-                style={
-                  {
-                    left: `${p.x}px`,
-                    top: `${p.y}px`,
-                    '--dx': `${p.dx}px`,
-                    '--dy': `${p.dy}px`,
-                  } as React.CSSProperties
-                }
-              >
-                {p.emoji}
-              </span>
-            ))}
-
-            <div className="stage-top-controls">
-              <button
-                type="button"
-                className="game-chip-btn rice"
-                onClick={handleFeed}
-                title="投餵一碗白飯"
-              >
-                <Utensils size={12} /> 餵白飯
-              </button>
-              <button
-                type="button"
-                className="game-chip-btn"
-                onClick={onToggleLive2d}
-                title="切換 Live2D / 輕量頭像"
-              >
-                <Sparkles size={12} /> {live2dEnabled ? 'Live2D' : '輕量圖'}
-              </button>
-              <button
-                type="button"
-                className="game-chip-btn"
-                onClick={() => onChangeStageMode(stageMode === 'hero' ? 'compact' : 'collapsed')}
-                aria-label="縮放舞台"
-              >
-                <ChevronUp size={13} /> {stageMode === 'hero' ? '縮小' : '收合'}
-              </button>
-            </div>
-
-            {live2dEnabled && modelStatus !== 'fallback' ? (
-              <div
-                ref={hostRef}
-                className={`stage-canvas-host ${jellyAnim ? 'jelly' : ''}`}
-                onPointerDown={handlePointerDown}
-                onPointerUp={handlePointerUp}
-                onPointerLeave={cancelLongPress}
-                onPointerCancel={cancelLongPress}
-                title="短按戳戳・長按摸頭！"
-              />
-            ) : (
-              <div
-                className="stage-fallback"
-                onPointerDown={handlePointerDown}
-                onPointerUp={handlePointerUp}
-                onPointerLeave={cancelLongPress}
-                onPointerCancel={cancelLongPress}
-              >
-                <img
-                  src="./icons/aibo-icon.png"
-                  alt={fishName}
-                  className={`stage-fallback-avatar ${jellyAnim ? 'jelly' : ''}`}
-                  style={{
-                    transform: jellyAnim ? undefined : `scaleX(${weightStage.scaleFactor})`,
-                  }}
-                />
-              </div>
-            )}
-
-            {stageMode === 'hero' &&
-              (currentActivityLabel ? (
-                <button
-                  type="button"
-                  className="stage-hint-pill stage-activity-pill"
-                  onClick={onOpenLifeSchedule}
-                  title="查看大肥魚今日自主行程表"
-                >
-                  <span className="life-live-dot" />
-                  <span>正在：{currentActivityLabel} ▸</span>
-                </button>
-              ) : (
-                <div className="stage-hint-pill">👆 輕戳互動 · 長按摸頭 💗</div>
-              ))}
-
-            <div className="stage-vitals-strip">
-              <div className="vitals-badges">
-                <span className="vital-tag mono">{vitals.weightKg.toFixed(1)} kg</span>
-                <span className="vital-tag rice mono">
-                  🍚 今日 {vitals.riceBowlsToday.toFixed(1)} 碗
-                </span>
-                <span className="vital-tag pink">♥ {vitals.moodLabel.split('・')[0]}</span>
-              </div>
-              <span className="vital-tag mono" style={{ color: 'var(--whale)' }}>
-                飽 {Math.round(vitals.fullness)}%
-              </span>
-            </div>
-          </div>
+            )
+          })()}
 
           <div className="stage-expr-row" aria-label="快速切換 Live2D 表情">
             {EXPRESSIONS.map((expr) => (

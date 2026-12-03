@@ -34,6 +34,7 @@ export const WISH_CATEGORY_META: Record<
 export const CURRENT_APP_CAPABILITIES = [
   'Live2D 互動立繪與表情切換、摸頭戳戳、吃白飯（Token）變胖養成',
   'Android Health Connect 睡眠模式與助眠白噪音',
+  '即時手機天氣感應＋下雨自動撐透明小雨傘／大太陽戴酷炫墨鏡換裝＋提醒帶傘',
   '桌面動態 Live2D 立繪桌寵（可調大小、透明度、貼邊半藏）',
   '每日自主行程表、個人娛樂熟練度養成、朋友圈互動',
   '真實娛樂串接（MyAnimeList 新番、iTunes 30 秒歌曲試聽、中文維基百科、AI/SVG 畫作、深海接白飯 30 秒小遊戲）',

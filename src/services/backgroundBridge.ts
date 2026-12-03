@@ -3,6 +3,7 @@ import { getActiveModelId } from '../config/providers'
 import type { AppPersistedState } from '../types/fish'
 import { summarizeSleepForPrompt } from './healthConnect'
 import { getShortActivityLabel } from './lifeEngine'
+import { getShortWeatherSummary } from './weatherService'
 
 export type OverlayMode = 'live2d' | 'orb'
 export type OverlaySize = 'small' | 'medium' | 'large'
@@ -37,6 +38,7 @@ interface FishBackgroundPluginInterface {
     personalitySummary: string
     lastSleepSummary: string
     currentActivity: string
+    weatherSummary: string
   }) => Promise<{ synced: boolean }>
   requestOverlayPermission: () => Promise<{ granted: boolean; openedSettings?: boolean }>
   startOverlay: () => Promise<{ running: boolean }>
@@ -141,6 +143,7 @@ export async function syncNativeBackgroundConfig(state: AppPersistedState): Prom
       personalitySummary,
       lastSleepSummary: summarizeSleepForPrompt(state.sleep.sessions),
       currentActivity: getShortActivityLabel(state.life),
+      weatherSummary: getShortWeatherSummary(state.weather),
     })
   } catch {
     // ignore

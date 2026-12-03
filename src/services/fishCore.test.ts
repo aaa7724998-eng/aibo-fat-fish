@@ -465,3 +465,61 @@ describe('wishEngine feature wishlist', () => {
     expect(summary).toContain('實現的願望')
   })
 })
+
+import {
+  getWeatherFishReminder,
+  interpretWmoWeather,
+  resolveActiveAccessory,
+  summarizeWeatherForPrompt,
+} from './weatherService'
+
+describe('weatherService live outfit & umbrella reminders', () => {
+  it('auto-equips clear umbrella on rainy/storm weather and sunglasses on sunny daytime', () => {
+    const rainInfo = interpretWmoWeather(61, true, 21)
+    expect(rainInfo.condition).toBe('rainy')
+
+    const rainyState = {
+      accessoryMode: 'auto' as const,
+      manualCity: '',
+      current: {
+        city: '台北',
+        latitude: 25.03,
+        longitude: 121.56,
+        temperatureC: 21,
+        apparentC: 20,
+        weatherCode: 61,
+        condition: rainInfo.condition,
+        conditionLabel: rainInfo.label,
+        emoji: rainInfo.emoji,
+        isDay: true,
+        precipProbPct: 80,
+        windKmh: 12,
+        updatedAt: Date.now(),
+        source: 'gps' as const,
+      },
+    }
+    expect(resolveActiveAccessory(rainyState)).toBe('umbrella')
+    expect(getWeatherFishReminder(rainyState)).toContain('帶傘')
+    expect(summarizeWeatherForPrompt(rainyState)).toContain('透明小雨傘')
+
+    const sunInfo = interpretWmoWeather(0, true, 30)
+    expect(sunInfo.condition).toBe('sunny')
+    const sunnyState = {
+      ...rainyState,
+      current: {
+        ...rainyState.current,
+        temperatureC: 30,
+        weatherCode: 0,
+        condition: sunInfo.condition,
+        conditionLabel: sunInfo.label,
+        emoji: sunInfo.emoji,
+        precipProbPct: 10,
+      },
+    }
+    expect(resolveActiveAccessory(sunnyState)).toBe('sunglasses')
+    expect(summarizeWeatherForPrompt(sunnyState)).toContain('酷炫墨鏡')
+
+    // Manual override works regardless of outdoor weather
+    expect(resolveActiveAccessory({ ...sunnyState, accessoryMode: 'umbrella' })).toBe('umbrella')
+  })
+})

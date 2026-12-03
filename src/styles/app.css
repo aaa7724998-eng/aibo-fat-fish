@@ -2789,3 +2789,229 @@
   line-height: 1.55;
   color: var(--ink-secondary);
 }
+
+/* ===== Real-Time Weather Atmosphere & Umbrella / Sunglasses Accessories ===== */
+.stage-left-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.stage-left-hud .stage-rank-hud {
+  position: static;
+}
+
+.weather-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 2px 6px rgba(27, 126, 242, 0.14);
+  backdrop-filter: blur(8px);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.weather-stage-pill:active {
+  transform: scale(0.95);
+}
+
+[data-theme='dark'] .weather-stage-pill {
+  background: rgba(22, 35, 59, 0.88);
+  border-color: rgba(78, 164, 255, 0.4);
+  color: #f0f9ff;
+}
+
+/* Rainy tint & falling raindrops */
+.stage-canvas-wrap.wx-rainy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.14) 0%, rgba(2, 132, 199, 0.06) 100%);
+  z-index: 1;
+}
+
+.wx-rain-layer,
+.wx-sunbeam-layer,
+.wx-snow-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.wx-raindrop {
+  position: absolute;
+  top: -24px;
+  width: 2px;
+  height: 18px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(186, 230, 253, 0), rgba(186, 230, 253, 0.82));
+  transform: rotate(12deg);
+  animation: wxRainFall 0.9s linear infinite;
+}
+
+@keyframes wxRainFall {
+  0% {
+    transform: translate3d(0, -20px, 0) rotate(12deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  90% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(-26px, 290px, 0) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+.wx-sunbeam-layer {
+  background: radial-gradient(
+    ellipse at 86% 6%,
+    rgba(254, 240, 138, 0.36) 0%,
+    rgba(253, 186, 116, 0.14) 36%,
+    transparent 68%
+  );
+  animation: wxSunPulse 4.5s ease-in-out infinite;
+}
+
+@keyframes wxSunPulse {
+  0%, 100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.wx-snowflake {
+  position: absolute;
+  top: -18px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 0 6px rgba(186, 230, 253, 0.9);
+  animation: wxSnowFall 4.2s linear infinite;
+}
+
+@keyframes wxSnowFall {
+  0% {
+    transform: translate3d(0, -14px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(18px, 290px, 0) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+/* Cute Translucent Umbrella Prop */
+.wx-accessory-umbrella {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 146px;
+  transform: translateX(-44%) rotate(-8deg);
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.18));
+  animation: wxUmbrellaSway 3.4s ease-in-out infinite;
+}
+
+.stage-compact .wx-accessory-umbrella {
+  width: 108px;
+  top: -6px;
+}
+
+@keyframes wxUmbrellaSway {
+  0%, 100% {
+    transform: translateX(-44%) rotate(-8deg) translateY(0px);
+  }
+  50% {
+    transform: translateX(-44%) rotate(-4deg) translateY(-4px);
+  }
+}
+
+/* Cool Anime Sunglasses Prop */
+.wx-accessory-sunglasses {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  width: 82px;
+  transform: translateX(-50%) rotate(-3deg);
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.28));
+  animation: wxShadesFloat 2.8s ease-in-out infinite;
+}
+
+.stage-compact .wx-accessory-sunglasses {
+  top: 28px;
+  width: 64px;
+}
+
+@keyframes wxShadesFloat {
+  0%, 100% {
+    transform: translateX(-50%) rotate(-3deg) translateY(0px);
+  }
+  50% {
+    transform: translateX(-50%) rotate(2deg) translateY(-3px);
+  }
+}
+
+/* Weather Modal */
+.weather-hero-card {
+  padding: 13px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, var(--whale-soft) 0%, var(--bg-surface) 60%, var(--pink-soft) 100%);
+  border: 1.5px solid var(--whale-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weather-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.weather-acc-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--whale-border);
+  color: var(--whale);
+}
+
+.weather-fish-tip {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px dashed var(--whale-border);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}

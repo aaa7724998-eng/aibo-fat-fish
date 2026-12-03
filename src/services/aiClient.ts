@@ -12,6 +12,7 @@ import type {
   NicknameRecord,
   PersonalityConfig,
   SleepSession,
+  WeatherState,
   WishCategory,
 } from '../types/fish'
 import { buildFishSystemPrompt } from './promptBuilder'
@@ -42,6 +43,7 @@ export interface StreamFishOptions {
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
   life?: FishLifeState
+  weather?: WeatherState
   wishes?: FishWish[]
   messages: ChatMessage[]
   signal: AbortSignal
@@ -859,6 +861,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       nicknames: options.nicknames,
       sleepSessions: options.sleepSessions,
       life: options.life,
+      weather: options.weather,
       wishes: options.wishes,
       allowTools: !options.disableTools,
     })

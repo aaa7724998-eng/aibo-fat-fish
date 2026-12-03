@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../config/providers'
 import type { AppPersistedState, AppSettings, MemoryItem, ProviderId } from '../types/fish'
 import { createInitialVitals } from './fishEngine'
 import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
+import { createInitialWeatherState } from './weatherService'
 import { createStarterWishes } from './wishEngine'
 
 const DB_NAME = 'aibo_fat_fish_db'
@@ -26,6 +27,7 @@ export function createInitialState(): AppPersistedState {
       sessions: [],
     },
     life: createInitialLifeState(personality),
+    weather: createInitialWeatherState(),
     wishes: createStarterWishes(),
     memories: [],
     nicknames: [],
@@ -73,6 +75,21 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
         }
       : createInitialLifeState(mergedPersonality)
 
+  const rawWeather = raw.weather
+  const mergedWeather =
+    rawWeather && typeof rawWeather === 'object'
+      ? {
+          current: rawWeather.current ?? null,
+          accessoryMode:
+            rawWeather.accessoryMode === 'umbrella' ||
+            rawWeather.accessoryMode === 'sunglasses' ||
+            rawWeather.accessoryMode === 'none'
+              ? rawWeather.accessoryMode
+              : ('auto' as const),
+          manualCity: typeof rawWeather.manualCity === 'string' ? rawWeather.manualCity : '',
+        }
+      : createInitialWeatherState()
+
   return {
     version: CURRENT_VERSION,
     settings: {
@@ -97,6 +114,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
       sessions: Array.isArray(raw.sleep?.sessions) ? raw.sleep.sessions : [],
     },
     life: mergedLife,
+    weather: mergedWeather,
     wishes: Array.isArray(raw.wishes) ? raw.wishes : createStarterWishes(),
     memories: Array.isArray(raw.memories) ? raw.memories : [],
     nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
