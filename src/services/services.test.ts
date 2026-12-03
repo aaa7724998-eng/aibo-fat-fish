@@ -318,3 +318,67 @@ describe('storage backup migration & validation', () => {
     expect(() => parseImportedBackup('"not-an-object"')).toThrow(/格式不正確/)
   })
 })
+
+import { ensureHydrationToday, logWaterDrink } from './hydrationService'
+import { buildFishSystemPrompt } from './promptBuilder'
+import { createStarterWishes } from './wishEngine'
+
+describe('hydration streak rollover, starter wishes, and dynamic context gating', () => {
+  it('resets hydration streakDays when skipping more than one calendar day', () => {
+    const day1 = new Date('2026-12-01T18:00:00')
+    const state = createInitialState()
+    const goalHit = logWaterDrink(
+      { ...state.hydration, dateKey: '2026-12-01', goalMl: 1000 },
+      { ml: 1000, label: '達標', emoji: '💧' },
+      day1
+    )
+    expect(goalHit.hydration.streakDays).toBe(1)
+
+    // Consecutive day preserves streak
+    const day2 = ensureHydrationToday(goalHit.hydration, new Date('2026-12-02T09:00:00'))
+    expect(day2.streakDays).toBe(1)
+
+    // Skipping 2 days resets streak to 0
+    const day4 = ensureHydrationToday(goalHit.hydration, new Date('2026-12-04T09:00:00'))
+    expect(day4.streakDays).toBe(0)
+  })
+
+  it('marks already-implemented hydration and weather wishes as fulfilled and keeps unbuilt wishes pending', () => {
+    const starter = createStarterWishes(1_700_000_000_000)
+    const pending = starter.filter((w) => w.status === 'pending')
+    const fulfilled = starter.filter((w) => w.status === 'fulfilled')
+    expect(pending.length).toBeGreaterThanOrEqual(2)
+    expect(fulfilled.some((w) => w.title.includes('喝了幾杯水'))).toBe(true)
+    expect(fulfilled.some((w) => w.title.includes('雨傘或墨鏡'))).toBe(true)
+  })
+
+  it('dynamically gates weather context when the user mentions their live detected city', () => {
+    const state = createInitialState()
+    state.weather.current = {
+      city: '新竹',
+      latitude: 24.81,
+      longitude: 120.96,
+      temperatureC: 22,
+      apparentC: 21,
+      weatherCode: 3,
+      condition: 'cloudy',
+      conditionLabel: '陰天',
+      emoji: '☁️',
+      isDay: true,
+      precipProbPct: 20,
+      windKmh: 18,
+      updatedAt: Date.now(),
+      source: 'manual',
+    }
+    const promptWithCity = buildFishSystemPrompt({
+      personality: state.personality,
+      vitals: state.vitals,
+      memories: [],
+      nicknames: [],
+      weather: state.weather,
+      recentMessages: [{ id: 'm1', role: 'user', content: '等等要去新竹辦事', createdAt: Date.now() }],
+    })
+    expect(promptWithCity).toContain('新竹')
+    expect(promptWithCity).toContain('即時天氣')
+  })
+})

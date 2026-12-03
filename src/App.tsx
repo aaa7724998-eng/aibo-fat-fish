@@ -8,19 +8,9 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatView } from './components/ChatView'
-import { FishMiniGameModal } from './components/FishMiniGameModal'
 import { FishStage, type StageMode } from './components/FishStage'
-import { HydrationModal } from './components/HydrationModal'
-import { LifeScheduleView } from './components/LifeScheduleView'
-import { MemoryView } from './components/MemoryView'
-import { MomentsView } from './components/MomentsView'
-import { PersonalityLabView } from './components/PersonalityLabView'
-import { SettingsModal } from './components/SettingsModal'
-import { SleepView } from './components/SleepView'
-import { WeatherModal } from './components/WeatherModal'
-import { WishlistView } from './components/WishlistView'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
 import { useAppUpdater } from './hooks/useAppUpdater'
 import { useFishPersistence } from './hooks/useFishPersistence'
@@ -113,6 +103,38 @@ import { uid } from './utils/id'
 import { parseInnerOs } from './utils/innerOs'
 import { estimateTokens } from './utils/tokens'
 
+// Code-split secondary tabs and modals so cold-start JS stays lean on mobile
+const SleepView = lazy(() =>
+  import('./components/SleepView').then((m) => ({ default: m.SleepView }))
+)
+const LifeScheduleView = lazy(() =>
+  import('./components/LifeScheduleView').then((m) => ({ default: m.LifeScheduleView }))
+)
+const MomentsView = lazy(() =>
+  import('./components/MomentsView').then((m) => ({ default: m.MomentsView }))
+)
+const WishlistView = lazy(() =>
+  import('./components/WishlistView').then((m) => ({ default: m.WishlistView }))
+)
+const MemoryView = lazy(() =>
+  import('./components/MemoryView').then((m) => ({ default: m.MemoryView }))
+)
+const PersonalityLabView = lazy(() =>
+  import('./components/PersonalityLabView').then((m) => ({ default: m.PersonalityLabView }))
+)
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+)
+const FishMiniGameModal = lazy(() =>
+  import('./components/FishMiniGameModal').then((m) => ({ default: m.FishMiniGameModal }))
+)
+const WeatherModal = lazy(() =>
+  import('./components/WeatherModal').then((m) => ({ default: m.WeatherModal }))
+)
+const HydrationModal = lazy(() =>
+  import('./components/HydrationModal').then((m) => ({ default: m.HydrationModal }))
+)
+
 async function copyTextWithFallback(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
@@ -168,7 +190,11 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  useFishPersistence({ state, setState, stateRef, showToast })
+  useFishPersistence({ state, setState, stateRef, isStreaming, showToast })
+  const storageStats = useMemo(
+    () => (activeTab === 'memory' ? getStorageDiagnostics(state) : null),
+    [activeTab, state]
+  )
   const { installPrompt, isInstalledPwa, handleTriggerInstall } = usePwaInstall(
     showToast,
     openSettings
@@ -1769,234 +1795,245 @@ export default function App() {
           />
         </div>
 
-        {activeTab === 'sleep' && (
-          <SleepView
-            fishName={state.personality.fishName}
-            sleep={state.sleep}
-            isSyncing={isSyncingSleep}
-            onSyncHealthConnect={handleSyncSleep}
-            onStartSleep={handleStartSleep}
-            onWakeUp={handleWakeUp}
-            onAskFishAboutSleep={(session) => {
-              setActiveTab('chat')
-              void handleSend(
-                `剛同步完我的睡眠紀錄：我睡了 ${formatDurationZh(session.durationMin)}（評分 ${session.score} 分），快點評一下我的作息！`,
-                []
-              )
-            }}
-            onDeleteSession={(sessionId) => {
-              setState((prev) => ({
-                ...prev,
-                sleep: {
-                  ...prev.sleep,
-                  sessions: prev.sleep.sessions.filter((s) => s.id !== sessionId),
-                },
-              }))
-              showToast('🗑️ 已移除該筆睡眠紀錄')
-            }}
-            onToast={showToast}
-          />
-        )}
-
-        {activeTab === 'moments' && (
-          <div className="page-scroll">
-            <div className="life-subtabs life-subtabs-3" role="tablist" aria-label="大肥魚生活切換">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={lifeSubTab === 'schedule'}
-                className={`life-subtab-btn ${lifeSubTab === 'schedule' ? 'active' : ''}`}
-                onClick={() => setLifeSubTab('schedule')}
-              >
-                📅 行程與娛樂
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={lifeSubTab === 'wishes'}
-                className={`life-subtab-btn ${lifeSubTab === 'wishes' ? 'active' : ''}`}
-                onClick={() => setLifeSubTab('wishes')}
-              >
-                🌠 願望{' '}
-                {state.wishes.filter((w) => w.status !== 'fulfilled').length > 0
-                  ? `(${state.wishes.filter((w) => w.status !== 'fulfilled').length})`
-                  : ''}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={lifeSubTab === 'moments'}
-                className={`life-subtab-btn ${lifeSubTab === 'moments' ? 'active' : ''}`}
-                onClick={() => setLifeSubTab('moments')}
-              >
-                📱 朋友圈 {state.moments.length > 0 ? `(${state.moments.length})` : ''}
-              </button>
+        <Suspense
+          fallback={
+            <div
+              className="page-scroll"
+              style={{ padding: 28, textAlign: 'center', color: 'var(--ink-muted)', fontSize: 13 }}
+            >
+              載入畫面中…
             </div>
+          }
+        >
+          {activeTab === 'sleep' && (
+            <SleepView
+              fishName={state.personality.fishName}
+              sleep={state.sleep}
+              isSyncing={isSyncingSleep}
+              onSyncHealthConnect={handleSyncSleep}
+              onStartSleep={handleStartSleep}
+              onWakeUp={handleWakeUp}
+              onAskFishAboutSleep={(session) => {
+                setActiveTab('chat')
+                void handleSend(
+                  `剛同步完我的睡眠紀錄：我睡了 ${formatDurationZh(session.durationMin)}（評分 ${session.score} 分），快點評一下我的作息！`,
+                  []
+                )
+              }}
+              onDeleteSession={(sessionId) => {
+                setState((prev) => ({
+                  ...prev,
+                  sleep: {
+                    ...prev.sleep,
+                    sessions: prev.sleep.sessions.filter((s) => s.id !== sessionId),
+                  },
+                }))
+                showToast('🗑️ 已移除該筆睡眠紀錄')
+              }}
+              onToast={showToast}
+            />
+          )}
 
-            {lifeSubTab === 'schedule' ? (
-              <LifeScheduleView
-                fishName={state.personality.fishName}
-                life={state.life}
-                isReplanning={isReplanningLife}
-                isGeneratingMoment={isGeneratingMoment}
-                runningRealKind={runningRealKind}
-                runningHobbyId={runningHobbyId}
-                onReplanToday={() => void handleReplanLifeToday()}
-                onRunRealActivity={(kind) => void handleRunRealActivity(kind)}
-                onRunHobby={(hobby) => void handleRunHobby(hobby)}
-                onOpenMiniGame={() => setMiniGameOpen(true)}
-                onChatAboutArtifact={handleChatAboutArtifact}
-                onDeleteArtifact={handleDeleteArtifact}
-                onJoinActivity={handleJoinActivity}
-                onCompleteBlockNow={handleCompleteBlockNow}
-                onShareBlockToMoment={(block) => void handleGenerateMoment(block)}
-                onToggleHobby={handleToggleHobby}
-                onAddCustomHobby={handleAddCustomHobby}
-                onDeleteHobby={handleDeleteHobby}
-              />
-            ) : lifeSubTab === 'wishes' ? (
-              <WishlistView
-                fishName={state.personality.fishName}
-                wishes={state.wishes}
-                isGeneratingWish={isGeneratingWish}
-                onGenerateWish={() => void handleGenerateWish()}
-                onCopyWishForDev={(w) => void handleCopyWishForDev(w)}
-                onChangeWishStatus={handleChangeWishStatus}
-                onChatAboutWish={handleChatAboutWish}
-                onAddManualWish={handleAddManualWish}
-                onDeleteWish={handleDeleteWish}
-              />
-            ) : (
-              <MomentsView
-                fishName={state.personality.fishName}
-                vitals={state.vitals}
-                moments={state.moments}
-                isGenerating={isGeneratingMoment}
-                replyingPostId={replyingPostId}
-                embedded
-                onGenerateMoment={() => void handleGenerateMoment()}
-                onToggleLike={(postId) =>
-                  setState((prev) => ({
-                    ...prev,
-                    moments: prev.moments.map((p) =>
-                      p.id === postId ? { ...p, liked: !p.liked } : p
-                    ),
-                  }))
-                }
-                onComment={(postId, text) => void handleMomentComment(postId, text)}
-                onDeletePost={(postId) =>
-                  setState((prev) => ({
-                    ...prev,
-                    moments: prev.moments.filter((p) => p.id !== postId),
-                  }))
-                }
-              />
-            )}
-          </div>
-        )}
+          {activeTab === 'moments' && (
+            <div className="page-scroll">
+              <div className="life-subtabs life-subtabs-3" role="tablist" aria-label="大肥魚生活切換">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lifeSubTab === 'schedule'}
+                  className={`life-subtab-btn ${lifeSubTab === 'schedule' ? 'active' : ''}`}
+                  onClick={() => setLifeSubTab('schedule')}
+                >
+                  📅 行程與娛樂
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lifeSubTab === 'wishes'}
+                  className={`life-subtab-btn ${lifeSubTab === 'wishes' ? 'active' : ''}`}
+                  onClick={() => setLifeSubTab('wishes')}
+                >
+                  🌠 願望{' '}
+                  {state.wishes.filter((w) => w.status !== 'fulfilled').length > 0
+                    ? `(${state.wishes.filter((w) => w.status !== 'fulfilled').length})`
+                    : ''}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lifeSubTab === 'moments'}
+                  className={`life-subtab-btn ${lifeSubTab === 'moments' ? 'active' : ''}`}
+                  onClick={() => setLifeSubTab('moments')}
+                >
+                  📱 朋友圈 {state.moments.length > 0 ? `(${state.moments.length})` : ''}
+                </button>
+              </div>
 
-        {activeTab === 'memory' && (
-          <MemoryView
-            fishName={state.personality.fishName}
-            vitals={state.vitals}
-            memories={state.memories}
-            nicknames={state.nicknames}
-            storageStats={getStorageDiagnostics(state)}
-            isBackfillingVectors={isBackfillingVectors}
-            onAddMemory={(content, cat) => {
-              addMemoryItem(content, cat, 'manual')
-              showToast('📓 已寫入海馬體小本本')
-            }}
-            onDeleteMemory={(id) =>
-              setState((prev) => ({
-                ...prev,
-                memories: prev.memories.filter((m) => m.id !== id),
-              }))
-            }
-            onToggleMemoryTier={handleToggleMemoryTier}
-            onBackfillVectors={() => void handleBackfillVectors()}
-            onPinNickname={(id) =>
-              setState((prev) => ({
-                ...prev,
-                nicknames: prev.nicknames.map((n) => ({
-                  ...n,
-                  pinned: n.id === id ? !n.pinned : false,
-                })),
-              }))
-            }
-            onDeleteNickname={(id) =>
-              setState((prev) => ({
-                ...prev,
-                nicknames: prev.nicknames.filter((n) => n.id !== id),
-              }))
-            }
-            onAddNickname={(nick, reason) => {
-              addNicknameItem(nick, reason, true)
-              showToast(`🏷️ 已設定外號「${nick}」`)
-            }}
-            onExportMarkdown={() => {
-              const md = exportMemoriesToMarkdown(
-                state.personality.fishName,
-                state.memories,
-                state.nicknames.map((n) => n.nickname)
-              )
-              void exportNativeOrWebTextFile('MEMORY.md', md, 'text/markdown;charset=utf-8', true)
-                .then((res) => {
-                  showToast(`✅ 已匯出至 ${res.savedPath}`)
-                })
-                .catch((err) => {
-                  showToast(err instanceof Error ? err.message : '匯出 MEMORY.md 失敗')
-                })
-            }}
-            onExportJson={() => {
-              const filename = `aibo-fat-fish-backup-${new Date().toISOString().slice(0, 10)}.json`
-              const payload = serializeBackupForExport(state)
-              void exportNativeOrWebTextFile(filename, payload, 'application/json;charset=utf-8', true)
-                .then((res) => {
-                  showToast(`✅ 已存至 ${res.savedPath}（已移除 API Key）`)
-                })
-                .catch((err) => {
-                  showToast(err instanceof Error ? err.message : '匯出備份 JSON 失敗')
-                })
-            }}
-            onCopyJson={() => {
-              const payload = serializeBackupForExport(state)
-              void copyTextWithFallback(payload).then(() => {
-                showToast('📋 已複製完整備份 JSON（已移除 API Key），可直接貼上分享！')
-              })
-            }}
-            onImportJson={(raw) => {
-              try {
-                const imported = parseImportedBackup(raw, stateRef.current.settings)
-                setState(imported)
-                showToast('✅ 已還原備份資料（已保留原本的 API Key）！')
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : '匯入失敗')
+              {lifeSubTab === 'schedule' ? (
+                <LifeScheduleView
+                  fishName={state.personality.fishName}
+                  life={state.life}
+                  isReplanning={isReplanningLife}
+                  isGeneratingMoment={isGeneratingMoment}
+                  runningRealKind={runningRealKind}
+                  runningHobbyId={runningHobbyId}
+                  onReplanToday={() => void handleReplanLifeToday()}
+                  onRunRealActivity={(kind) => void handleRunRealActivity(kind)}
+                  onRunHobby={(hobby) => void handleRunHobby(hobby)}
+                  onOpenMiniGame={() => setMiniGameOpen(true)}
+                  onChatAboutArtifact={handleChatAboutArtifact}
+                  onDeleteArtifact={handleDeleteArtifact}
+                  onJoinActivity={handleJoinActivity}
+                  onCompleteBlockNow={handleCompleteBlockNow}
+                  onShareBlockToMoment={(block) => void handleGenerateMoment(block)}
+                  onToggleHobby={handleToggleHobby}
+                  onAddCustomHobby={handleAddCustomHobby}
+                  onDeleteHobby={handleDeleteHobby}
+                />
+              ) : lifeSubTab === 'wishes' ? (
+                <WishlistView
+                  fishName={state.personality.fishName}
+                  wishes={state.wishes}
+                  isGeneratingWish={isGeneratingWish}
+                  onGenerateWish={() => void handleGenerateWish()}
+                  onCopyWishForDev={(w) => void handleCopyWishForDev(w)}
+                  onChangeWishStatus={handleChangeWishStatus}
+                  onChatAboutWish={handleChatAboutWish}
+                  onAddManualWish={handleAddManualWish}
+                  onDeleteWish={handleDeleteWish}
+                />
+              ) : (
+                <MomentsView
+                  fishName={state.personality.fishName}
+                  vitals={state.vitals}
+                  moments={state.moments}
+                  isGenerating={isGeneratingMoment}
+                  replyingPostId={replyingPostId}
+                  embedded
+                  onGenerateMoment={() => void handleGenerateMoment()}
+                  onToggleLike={(postId) =>
+                    setState((prev) => ({
+                      ...prev,
+                      moments: prev.moments.map((p) =>
+                        p.id === postId ? { ...p, liked: !p.liked } : p
+                      ),
+                    }))
+                  }
+                  onComment={(postId, text) => void handleMomentComment(postId, text)}
+                  onDeletePost={(postId) =>
+                    setState((prev) => ({
+                      ...prev,
+                      moments: prev.moments.filter((p) => p.id !== postId),
+                    }))
+                  }
+                />
+              )}
+            </div>
+          )}
+
+          {activeTab === 'memory' && storageStats && (
+            <MemoryView
+              fishName={state.personality.fishName}
+              vitals={state.vitals}
+              memories={state.memories}
+              nicknames={state.nicknames}
+              storageStats={storageStats}
+              isBackfillingVectors={isBackfillingVectors}
+              onAddMemory={(content, cat) => {
+                addMemoryItem(content, cat, 'manual')
+                showToast('📓 已寫入海馬體小本本')
+              }}
+              onDeleteMemory={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  memories: prev.memories.filter((m) => m.id !== id),
+                }))
               }
-            }}
-          />
-        )}
+              onToggleMemoryTier={handleToggleMemoryTier}
+              onBackfillVectors={() => void handleBackfillVectors()}
+              onPinNickname={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  nicknames: prev.nicknames.map((n) => ({
+                    ...n,
+                    pinned: n.id === id ? !n.pinned : false,
+                  })),
+                }))
+              }
+              onDeleteNickname={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  nicknames: prev.nicknames.filter((n) => n.id !== id),
+                }))
+              }
+              onAddNickname={(nick, reason) => {
+                addNicknameItem(nick, reason, true)
+                showToast(`🏷️ 已設定外號「${nick}」`)
+              }}
+              onExportMarkdown={() => {
+                const md = exportMemoriesToMarkdown(
+                  state.personality.fishName,
+                  state.memories,
+                  state.nicknames.map((n) => n.nickname)
+                )
+                void exportNativeOrWebTextFile('MEMORY.md', md, 'text/markdown;charset=utf-8', true)
+                  .then((res) => {
+                    showToast(`✅ 已匯出至 ${res.savedPath}`)
+                  })
+                  .catch((err) => {
+                    showToast(err instanceof Error ? err.message : '匯出 MEMORY.md 失敗')
+                  })
+              }}
+              onExportJson={() => {
+                const filename = `aibo-fat-fish-backup-${new Date().toISOString().slice(0, 10)}.json`
+                const payload = serializeBackupForExport(state)
+                void exportNativeOrWebTextFile(filename, payload, 'application/json;charset=utf-8', true)
+                  .then((res) => {
+                    showToast(`✅ 已存至 ${res.savedPath}（已移除 API Key）`)
+                  })
+                  .catch((err) => {
+                    showToast(err instanceof Error ? err.message : '匯出備份 JSON 失敗')
+                  })
+              }}
+              onCopyJson={() => {
+                const payload = serializeBackupForExport(state)
+                void copyTextWithFallback(payload).then(() => {
+                  showToast('📋 已複製完整備份 JSON（已移除 API Key），可直接貼上分享！')
+                })
+              }}
+              onImportJson={(raw) => {
+                try {
+                  const imported = parseImportedBackup(raw, stateRef.current.settings)
+                  setState(imported)
+                  showToast('✅ 已還原備份資料（已保留原本的 API Key）！')
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : '匯入失敗')
+                }
+              }}
+            />
+          )}
 
-        {activeTab === 'lab' && (
-          <PersonalityLabView
-            personality={state.personality}
-            snapshots={state.snapshots}
-            activeSnapshotId={state.activeSnapshotId}
-            onChangePersonality={(next) =>
-              setState((prev) => ({ ...prev, personality: next }))
-            }
-            onSaveSnapshot={handleSaveSnapshot}
-            onRestoreSnapshot={handleRestoreSnapshot}
-            onDeleteSnapshot={(id) =>
-              setState((prev) => ({
-                ...prev,
-                activeSnapshotId: prev.activeSnapshotId === id ? undefined : prev.activeSnapshotId,
-                snapshots: prev.snapshots.filter((s) => s.id !== id),
-              }))
-            }
-            onAuditionPrompt={handleAuditionPrompt}
-          />
-        )}
+          {activeTab === 'lab' && (
+            <PersonalityLabView
+              personality={state.personality}
+              snapshots={state.snapshots}
+              activeSnapshotId={state.activeSnapshotId}
+              onChangePersonality={(next) =>
+                setState((prev) => ({ ...prev, personality: next }))
+              }
+              onSaveSnapshot={handleSaveSnapshot}
+              onRestoreSnapshot={handleRestoreSnapshot}
+              onDeleteSnapshot={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  activeSnapshotId: prev.activeSnapshotId === id ? undefined : prev.activeSnapshotId,
+                  snapshots: prev.snapshots.filter((s) => s.id !== id),
+                }))
+              }
+              onAuditionPrompt={handleAuditionPrompt}
+            />
+          )}
+        </Suspense>
       </main>
 
       <div className="bottom-dock-wrap">
@@ -2057,63 +2094,73 @@ export default function App() {
         </nav>
       </div>
 
-      <SettingsModal
-        open={settingsOpen}
-        settings={state.settings}
-        canNativeInstall={Boolean(installPrompt)}
-        isInstalledPwa={isInstalledPwa}
-        updateInfo={updateInfo}
-        checkingUpdate={checkingUpdate}
-        downloadingUpdate={downloadingUpdate}
-        downloadProgress={downloadProgress}
-        onCheckUpdate={() => void handleCheckUpdate()}
-        onInstallUpdate={() => void handleInstallUpdate()}
-        onTriggerInstall={() => void handleTriggerInstall()}
-        onToggleNotifications={(en) => void handleToggleNotifications(en)}
-        onTestNotification={() => void handleTestNotification()}
-        onToast={showToast}
-        onClose={() => setSettingsOpen(false)}
-        onChangeSettings={(next) => setState((prev) => ({ ...prev, settings: next }))}
-        onResetAllData={() => {
-          const fresh = createInitialState()
-          // Preserve user's API keys so they don't have to re-paste them after reset
-          fresh.settings = structuredClone(stateRef.current.settings)
-          setState(fresh)
-          showToast('已重置為初始狀態，重新從零認識你！')
-        }}
-      />
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            settings={state.settings}
+            canNativeInstall={Boolean(installPrompt)}
+            isInstalledPwa={isInstalledPwa}
+            updateInfo={updateInfo}
+            checkingUpdate={checkingUpdate}
+            downloadingUpdate={downloadingUpdate}
+            downloadProgress={downloadProgress}
+            onCheckUpdate={() => void handleCheckUpdate()}
+            onInstallUpdate={() => void handleInstallUpdate()}
+            onTriggerInstall={() => void handleTriggerInstall()}
+            onToggleNotifications={(en) => void handleToggleNotifications(en)}
+            onTestNotification={() => void handleTestNotification()}
+            onToast={showToast}
+            onClose={() => setSettingsOpen(false)}
+            onChangeSettings={(next) => setState((prev) => ({ ...prev, settings: next }))}
+            onResetAllData={() => {
+              const fresh = createInitialState()
+              // Preserve user's API keys so they don't have to re-paste them after reset
+              fresh.settings = structuredClone(stateRef.current.settings)
+              setState(fresh)
+              showToast('已重置為初始狀態，重新從零認識你！')
+            }}
+          />
+        )}
 
-      <FishMiniGameModal
-        open={miniGameOpen}
-        fishName={state.personality.fishName}
-        userBestScore={state.life.userBestGameScore}
-        fishBestScore={state.life.fishBestGameScore}
-        scoreMultiplier={getHobbyGameplayBonuses(state.life.hobbies).gameScoreMultiplier}
-        onFinishRound={handleFinishMiniGame}
-        onShareResult={handleShareGameResult}
-        onClose={() => setMiniGameOpen(false)}
-      />
+        {miniGameOpen && (
+          <FishMiniGameModal
+            open={miniGameOpen}
+            fishName={state.personality.fishName}
+            userBestScore={state.life.userBestGameScore}
+            fishBestScore={state.life.fishBestGameScore}
+            scoreMultiplier={getHobbyGameplayBonuses(state.life.hobbies).gameScoreMultiplier}
+            onFinishRound={handleFinishMiniGame}
+            onShareResult={handleShareGameResult}
+            onClose={() => setMiniGameOpen(false)}
+          />
+        )}
 
-      <WeatherModal
-        open={weatherModalOpen}
-        fishName={state.personality.fishName}
-        weather={state.weather}
-        isRefreshing={isRefreshingWeather}
-        onRefreshAuto={() => void handleRefreshWeatherAuto()}
-        onSelectCity={(city) => void handleSelectWeatherCity(city)}
-        onChangeAccessoryMode={handleChangeAccessoryMode}
-        onClose={() => setWeatherModalOpen(false)}
-      />
+        {weatherModalOpen && (
+          <WeatherModal
+            open={weatherModalOpen}
+            fishName={state.personality.fishName}
+            weather={state.weather}
+            isRefreshing={isRefreshingWeather}
+            onRefreshAuto={() => void handleRefreshWeatherAuto()}
+            onSelectCity={(city) => void handleSelectWeatherCity(city)}
+            onChangeAccessoryMode={handleChangeAccessoryMode}
+            onClose={() => setWeatherModalOpen(false)}
+          />
+        )}
 
-      <HydrationModal
-        open={hydrationModalOpen}
-        fishName={state.personality.fishName}
-        hydration={state.hydration}
-        onLogDrink={handleLogWater}
-        onUndoDrink={handleUndoWater}
-        onChangeGoal={handleChangeWaterGoal}
-        onClose={() => setHydrationModalOpen(false)}
-      />
+        {hydrationModalOpen && (
+          <HydrationModal
+            open={hydrationModalOpen}
+            fishName={state.personality.fishName}
+            hydration={state.hydration}
+            onLogDrink={handleLogWater}
+            onUndoDrink={handleUndoWater}
+            onChangeGoal={handleChangeWaterGoal}
+            onClose={() => setHydrationModalOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }

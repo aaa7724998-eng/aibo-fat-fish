@@ -1,4 +1,4 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect, useState } from 'react'
+import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect, useRef, useState } from 'react'
 import {
   consumePendingOverlayActions,
   syncNativeBackgroundConfig,
@@ -23,6 +23,7 @@ interface UseFishPersistenceParams {
   state: AppPersistedState
   setState: Dispatch<SetStateAction<AppPersistedState>>
   stateRef: MutableRefObject<AppPersistedState>
+  isStreaming?: boolean
   showToast: (text: string) => void
 }
 
@@ -30,9 +31,15 @@ export function useFishPersistence({
   state,
   setState,
   stateRef,
+  isStreaming = false,
   showToast,
 }: UseFishPersistenceParams) {
   const [hydrated, setHydrated] = useState(false)
+  const isStreamingRef = useRef(isStreaming)
+
+  useEffect(() => {
+    isStreamingRef.current = isStreaming
+  }, [isStreaming])
 
   useEffect(() => {
     stateRef.current = state
@@ -205,15 +212,15 @@ export function useFishPersistence({
     return () => window.clearInterval(timer)
   }, [hydrated, setState, showToast, stateRef])
 
-  // Debounced auto-save after hydration (+ sync native Android background worker config)
+  // Debounced auto-save after hydration (paused during SSE streaming to avoid main-thread stalls)
   useEffect(() => {
-    if (!hydrated) return
+    if (!hydrated || isStreaming) return
     const timer = window.setTimeout(() => {
       void savePersistedState(state)
       void syncNativeBackgroundConfig(state)
-    }, 280)
+    }, 320)
     return () => window.clearTimeout(timer)
-  }, [state, hydrated])
+  }, [state, hydrated, isStreaming])
 
   // Theme resolver + native Android StatusBar sync
   useEffect(() => {
@@ -233,7 +240,7 @@ export function useFishPersistence({
     }
   }, [state.settings.theme])
 
-  // Quiet background Hippocampus semantic vector backfill (runs gently after boot)
+  // Quiet background Hippocampus semantic vector backfill (runs gently after boot while idle)
   useEffect(() => {
     if (!hydrated) return
     let cancelled = false
@@ -244,8 +251,12 @@ export function useFishPersistence({
         if (!getAvailableEmbeddingProvider(snap.settings)) return
         const missing = snap.memories
           .filter((m) => !Array.isArray(m.embedding) || m.embedding.length === 0)
-          .slice(0, 8)
+          .slice(0, 20)
         for (const mem of missing) {
+          if (cancelled) return
+          while (isStreamingRef.current && !cancelled) {
+            await new Promise((r) => window.setTimeout(r, 800))
+          }
           if (cancelled) return
           const emb = await embedText(mem.content, stateRef.current.settings, 'document')
           if (cancelled) return
@@ -259,7 +270,7 @@ export function useFishPersistence({
               ),
             }))
           }
-          await new Promise((r) => window.setTimeout(r, 700))
+          await new Promise((r) => window.setTimeout(r, 850))
         }
       })()
     }, 3200)

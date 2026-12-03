@@ -134,7 +134,9 @@ export function buildFishSystemPrompt(params: {
   const includeVitals =
     !hasTurnContext ||
     (vitals.fullness <= 40 && cueKind !== 'comfort' && cueKind !== 'affection') ||
-    /吃|飯|餓|飽|胖|肥|重|體重|零食|布丁|宵夜|早餐|午餐|晚餐|美食|餵|點心|鴨肉/.test(lastUserText)
+    /吃|飯|餓|飽|胖|肥|重|體重|零食|布丁|宵夜|早餐|午餐|晚餐|美食|餵|點心|小吃|甜點|外送/.test(
+      lastUserText
+    )
 
   const includeWishes =
     !hasTurnContext ||
@@ -147,9 +149,15 @@ export function buildFishSystemPrompt(params: {
       lastUserText
     )
 
+  const activeCity = weather?.current?.city?.trim() ?? ''
+  const mentionsActiveCity =
+    activeCity.length >= 2 && lastUserText.includes(activeCity)
   const includeWeather =
     !hasTurnContext ||
-    /天氣|下雨|雨傘|太陽|墨鏡|出門|好冷|好熱|颱風|外出|穿搭|北港|四湖/.test(lastUserText) ||
+    mentionsActiveCity ||
+    /天氣|下雨|雨傘|太陽|墨鏡|出門|好冷|好熱|颱風|外出|穿搭|預報|濕度|氣溫|冷氣團/.test(
+      lastUserText
+    ) ||
     (cueKind === 'checkin' &&
       (weather?.current?.condition === 'rainy' || weather?.current?.condition === 'storm'))
 

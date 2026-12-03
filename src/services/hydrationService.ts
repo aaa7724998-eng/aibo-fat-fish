@@ -34,6 +34,18 @@ export function getHydrationPercent(state?: HydrationState | null): number {
   return Math.max(0, Math.min(100, Math.round((state.todayMl / state.goalMl) * 100)))
 }
 
+function isConsecutiveDateKey(prevDateKey: string, nextDateKey: string): boolean {
+  const parseUtcDay = (key: string): number | null => {
+    const m = key.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    if (!m) return null
+    return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86_400_000)
+  }
+  const prevDay = parseUtcDay(prevDateKey)
+  const nextDay = parseUtcDay(nextDateKey)
+  if (prevDay === null || nextDay === null) return false
+  return nextDay - prevDay === 1
+}
+
 /**
  * Pure daily rollover check: archives previous day's total into `history`
  * when the local calendar date changes, and resets today's intake cleanly.
@@ -61,15 +73,16 @@ export function ensureHydrationToday(
     }
   }
 
-  // Keep streak if yesterday hit goal; otherwise reset on rollover
+  // Keep streak ONLY if yesterday (exact consecutive calendar day) hit the goal
   const prevMetGoal = state.todayMl >= state.goalMl
+  const isConsecutiveDay = isConsecutiveDateKey(state.dateKey, todayKey)
   return {
     ...state,
     dateKey: todayKey,
     todayMl: 0,
     logs: [],
     history: nextHistory.slice(0, 14),
-    streakDays: prevMetGoal ? state.streakDays : 0,
+    streakDays: prevMetGoal && isConsecutiveDay ? state.streakDays : 0,
   }
 }
 
