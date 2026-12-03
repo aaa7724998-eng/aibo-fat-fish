@@ -1134,6 +1134,85 @@ describe('OS + tool-call continuation & Gemini Google Search Grounding', () => {
     expect(prompt).not.toContain('魚片')
     expect(prompt).toContain('Cris')
   })
+
+  it('rejects unrelated gemini-embedding-001 pairs with baseline cos ~0.69 while waking genuinely related semantic hits', async () => {
+    // Construct normalized 2D vectors with exact cosine similarities against query [1, 0]:
+    // - unrelated archival holiday memory: cos = 0.69 (typical gemini-embedding-001 unrelated floor)
+    // - related archival debug memory: cos = 0.84 (genuinely semantically close)
+    const now = Date.now()
+    const memories = [
+      {
+        id: 'arch_holiday',
+        content: '近期排了五天連假準備放假',
+        category: 'event' as const,
+        confidence: 0.9,
+        source: 'auto' as const,
+        tier: 'archival' as const,
+        importance: 0.78,
+        recallCount: 0,
+        embedding: [0.69, Math.sqrt(1 - 0.69 * 0.69)],
+        embeddingModel: 'gemini:gemini-embedding-001',
+        createdAt: now - 3_600_000,
+        updatedAt: now - 3_600_000,
+      },
+      {
+        id: 'arch_debug',
+        content: '平常寫程式除錯很常熬夜改功能',
+        category: 'habit' as const,
+        confidence: 0.9,
+        source: 'auto' as const,
+        tier: 'archival' as const,
+        importance: 0.75,
+        recallCount: 0,
+        embedding: [0.84, Math.sqrt(1 - 0.84 * 0.84)],
+        embeddingModel: 'gemini:gemini-embedding-001',
+        createdAt: now - 3_600_000,
+        updatedAt: now - 3_600_000,
+      },
+      {
+        id: 'core_dummy',
+        content: '稱呼是 Cris',
+        category: 'identity' as const,
+        confidence: 1,
+        source: 'manual' as const,
+        tier: 'core' as const,
+        importance: 0.95,
+        recallCount: 0,
+        embedding: [0.68, Math.sqrt(1 - 0.68 * 0.68)],
+        embeddingModel: 'gemini:gemini-embedding-001',
+        createdAt: now - 3_600_000,
+        updatedAt: now - 3_600_000,
+      },
+    ]
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ embedding: { values: [1, 0] } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as unknown as typeof fetch
+
+    try {
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        activeProvider: 'gemini' as const,
+        providers: {
+          ...DEFAULT_SETTINGS.providers,
+          gemini: { ...DEFAULT_SETTINGS.providers.gemini, apiKey: 'test-key-vec' },
+        },
+      }
+      const res = await recallMemoriesForTurn(memories, 'Bug果然永遠修不完 哈哈', settings, {
+        nowMs: now,
+      })
+      expect(res.usedVectors).toBe(true)
+      expect(res.recalledIds).not.toContain('arch_holiday')
+      expect(res.recalledIds).toContain('arch_debug')
+      expect(res.recalledHits[0]?.matchPct).toBe(84)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
 })
 
 

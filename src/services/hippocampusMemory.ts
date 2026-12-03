@@ -1,9 +1,15 @@
 import type { AppSettings, MemoryCategory, MemoryItem, MemoryTier } from '../types/fish'
 import { cosineSimilarity, embedText, getAvailableEmbeddingProvider } from './vectorMemory'
 
+export interface HippocampusRecallHit {
+  memory: MemoryItem
+  matchPct: number
+}
+
 export interface HippocampusRecallResult {
   coreMemories: MemoryItem[]
   recalledMemories: MemoryItem[]
+  recalledHits: HippocampusRecallHit[]
   recalledIds: string[]
   usedVectors: boolean
 }
@@ -193,7 +199,13 @@ export async function recallMemoriesForTurn(
   }
 ): Promise<HippocampusRecallResult> {
   if (!rawMemories || rawMemories.length === 0) {
-    return { coreMemories: [], recalledMemories: [], recalledIds: [], usedVectors: false }
+    return {
+      coreMemories: [],
+      recalledMemories: [],
+      recalledHits: [],
+      recalledIds: [],
+      usedVectors: false,
+    }
   }
 
   const nowMs = options?.nowMs ?? Date.now()
@@ -217,6 +229,7 @@ export async function recallMemoriesForTurn(
     return {
       coreMemories,
       recalledMemories: [],
+      recalledHits: [],
       recalledIds: [],
       usedVectors: false,
     }
@@ -227,6 +240,7 @@ export async function recallMemoriesForTurn(
   )
 
   let queryVector: number[] | null = null
+  let queryModel = ''
   if (
     !options?.skipRemoteEmbedding &&
     hasAnyEmbeddings &&
@@ -234,8 +248,27 @@ export async function recallMemoriesForTurn(
     getAvailableEmbeddingProvider(settings)
   ) {
     const emb = await embedText(queryText, settings, 'query', 2200)
-    if (emb?.vector) queryVector = emb.vector
+    if (emb?.vector) {
+      queryVector = emb.vector
+      queryModel = emb.model
+    }
   }
+
+  // Compute query-wide background baseline across all vectorized memories (core + archival)
+  // so anisotropic models like gemini-embedding-001 (where unrelated texts cluster around 0.63-0.72)
+  // only wake archival memories that genuinely stand out above background similarity.
+  const allVectorCosines: number[] = []
+  if (queryVector) {
+    for (const m of normalized) {
+      if (m.embedding && m.embedding.length === queryVector.length) {
+        allVectorCosines.push(Math.max(0, cosineSimilarity(queryVector, m.embedding)))
+      }
+    }
+  }
+  const avgCosBaseline =
+    allVectorCosines.length >= 3
+      ? allVectorCosines.reduce((sum, v) => sum + v, 0) / allVectorCosines.length
+      : null
 
   const scored = archivalCandidates.map((m) => {
     const lexical = computeLexicalSimilarity(queryText, m.content)
@@ -250,29 +283,47 @@ export async function recallMemoriesForTurn(
       ? Math.max(0, cosineSimilarity(queryVector!, m.embedding!))
       : 0
 
-    // Pure relevance gate: importance & recency ONLY rank genuinely relevant hits,
-    // never waking unrelated archival memories on random chatter.
-    const isRelevant = hasComparableVector
-      ? cos >= 0.62 || (cos >= 0.5 && lexical >= 0.08) || lexical >= 0.16
-      : lexical >= 0.08
+    // Gemini embedding models (gemini-embedding-001 / 2) compress unrelated CJK pairs into ~0.63-0.72,
+    // while genuinely related pairs score ~0.77-0.92. OpenAI embeddings span a wider range (~0.15-0.75).
+    const isOpenAiVec = (m.embeddingModel || queryModel).startsWith('openai:')
+    const pureStrong = isOpenAiVec ? 0.58 : 0.81
+    const pureStandout = isOpenAiVec ? 0.5 : 0.76
+    const hybridCosMin = isOpenAiVec ? 0.42 : 0.7
+
+    let isRelevant = false
+    if (hasComparableVector) {
+      const standsOutAboveBaseline =
+        avgCosBaseline === null ? true : cos >= avgCosBaseline + 0.035
+      isRelevant =
+        cos >= pureStrong ||
+        (cos >= pureStandout && standsOutAboveBaseline) ||
+        (cos >= hybridCosMin && lexical >= 0.08) ||
+        lexical >= 0.16
+    } else {
+      isRelevant = lexical >= 0.08
+    }
 
     const score = hasComparableVector
       ? cos * 0.62 + lexical * 0.22 + imp * 0.08 + rec * 0.05 + recallBoost
       : lexical * 0.78 + imp * 0.12 + rec * 0.06 + recallBoost
 
-    return { item: m, score, lexical, cos, isRelevant }
+    const matchPct = hasComparableVector
+      ? Math.round(Math.min(99, Math.max(cos, lexical) * 100))
+      : Math.round(Math.min(99, Math.max(55, lexical * 100)))
+
+    return { item: m, score, lexical, cos, isRelevant, matchPct }
   })
 
-  const awakened = scored
+  const hits = scored
     .filter((s) => s.isRelevant)
     .sort((a, b) => b.score - a.score)
     .slice(0, recalledLimit)
-    .map((s) => s.item)
 
   return {
     coreMemories,
-    recalledMemories: awakened,
-    recalledIds: awakened.map((m) => m.id),
+    recalledMemories: hits.map((h) => h.item),
+    recalledHits: hits.map((h) => ({ memory: h.item, matchPct: h.matchPct })),
+    recalledIds: hits.map((h) => h.item.id),
     usedVectors: Boolean(queryVector),
   }
 }

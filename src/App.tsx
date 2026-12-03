@@ -745,9 +745,10 @@ export default function App() {
 
       try {
         const recall = await recallMemoriesForTurn(snap.memories, userMsg.content, snap.settings)
-        const recalledSnippets = recall.recalledMemories.map((m) =>
-          m.content.length > 26 ? `${m.content.slice(0, 26)}…` : m.content
-        )
+        const recalledSnippets = recall.recalledHits.map(({ memory: m, matchPct }) => {
+          const short = m.content.length > 22 ? `${m.content.slice(0, 22)}…` : m.content
+          return `${short} (${matchPct}%)`
+        })
         if (recalledSnippets.length > 0) {
           setState((prev) => ({
             ...prev,
