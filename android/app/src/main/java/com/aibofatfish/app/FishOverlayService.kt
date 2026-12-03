@@ -1015,6 +1015,7 @@ class FishOverlayService : Service() {
         val callsign = prefs.getString("userCallsign", "魚片") ?: "魚片"
         val weightKg = prefs.getString("weightKg", "38.0") ?: "38.0"
         val lastPush = prefs.getString("lastAiPushText", "") ?: ""
+        val currentActivity = prefs.getString("currentActivity", "") ?: ""
         val pool = mutableListOf(
             "盯——${callsign}又在摸魚滑手機對吧 🫧",
             "提醒一下，本鯨現在 ${weightKg} kg 絕對不是胖，是水腫！",
@@ -1022,6 +1023,10 @@ class FishOverlayService : Service() {
             "點「開啟聊天」就能馬上叫出我喔，別把我晾在螢幕旁邊啦～",
             "長按本鯨可以摸頭喔……才、才不是想被你摸！"
         )
+        if (currentActivity.isNotBlank()) {
+            pool.add("本鯨現在的自主行程是【${currentActivity}】喔！${callsign}要不要進來探班陪我玩？✨")
+            pool.add("剛剛正在認真執行【${currentActivity}】，才不是在螢幕旁邊發呆呢 🫧")
+        }
         if (lastPush.isNotBlank()) pool.add(lastPush)
         return pool.random()
     }

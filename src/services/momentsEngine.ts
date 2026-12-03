@@ -4,15 +4,18 @@ import type {
   AppSettings,
   ChatMessage,
   ExpressionId,
+  FishLifeState,
   FishVitals,
   MemoryItem,
   MomentPost,
   NicknameRecord,
   PersonalityConfig,
+  ScheduleBlock,
 } from '../types/fish'
 import { uid } from '../utils/id'
 import { generateSingleText } from './aiClient'
 import { getRelationshipStage, getTimeSlotInfo, getWeightStage } from './fishEngine'
+import { formatMinutesHHMM, summarizeLifeForPrompt } from './lifeEngine'
 import { buildPersonalityDirectives } from './promptBuilder'
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -36,8 +39,19 @@ export async function generateFishMoment(params: {
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
   recentMessages: ChatMessage[]
+  life?: FishLifeState
+  focusBlock?: ScheduleBlock
 }): Promise<MomentPost> {
-  const { settings, personality, vitals, memories, nicknames, recentMessages } = params
+  const {
+    settings,
+    personality,
+    vitals,
+    memories,
+    nicknames,
+    recentMessages,
+    life,
+    focusBlock,
+  } = params
   const weightStage = getWeightStage(vitals.weightKg)
   const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt)
   const time = getTimeSlotInfo()
@@ -53,8 +67,23 @@ export async function generateFishMoment(params: {
   }
 
   if (!hasActiveApiKey(settings)) {
+    if (focusBlock) {
+      const outcomeHint = focusBlock.outcomeLog || focusBlock.detail
+      return {
+        id: uid('moment'),
+        content: `今日自主行程打卡 ${focusBlock.emoji}【${focusBlock.title}】（${formatMinutesHHMM(focusBlock.startMin)}-${formatMinutesHHMM(focusBlock.endMin)}）\n${outcomeHint}\n順帶一提今天已經吃了 ${stats.riceBowlsToday} 碗白飯，${callsign}有空記得來誇獎我！`,
+        innerOs: focusBlock.innerThought,
+        expression: focusBlock.expression,
+        moodTag: `${focusBlock.emoji} 充實生活`,
+        stats,
+        liked: false,
+        comments: [],
+        createdAt: Date.now(),
+      }
+    }
+
     const lastUser = [...recentMessages].reverse().find((m) => m.role === 'user')?.content
-    const topicHint = lastUser ? `剛剛跟${callsign}聊到「${lastUser.slice(0, 16)}」` : `今天在手機水族箱裡等${callsign}上線`
+    const topicHint = lastUser ? `剛剛跟${callsign}聊到「${lastUser.slice(0, 16)}」` : `今天在手機水族箱裡照行程表過自己的小日子`
     const t = personality.traits
     const content =
       t.roast >= 60
@@ -84,11 +113,16 @@ export async function generateFishMoment(params: {
     .map((m) => `- ${m.content}`)
     .join('\n')
 
+  const lifeSnippet = summarizeLifeForPrompt(life)
+  const focusHint = focusBlock
+    ? `\n【特別指定本次動態主題】\n請重點分享你剛剛／正在執行的這項自主行程：${focusBlock.emoji}「${focusBlock.title}」—— ${focusBlock.outcomeLog || focusBlock.detail}`
+    : ''
+
   const userPrompt = `請以「${personality.fishName}」的身份，發一條像微信朋友圈／Threads 一樣有活人感的短動態，並只回傳 JSON：
 {
-  "content": "60~140字的動態文案，融入今天真實數據與互動吐槽",
+  "content": "60~140字的動態文案，融入今天真實生活行程、娛樂心得或互動吐槽",
   "innerOs": "1句藏起來的內心小劇場",
-  "moodTag": "3~6字狀態標籤，例如：吃飽摸魚中、深海抗議中",
+  "moodTag": "3~6字狀態標籤，例如：音遊破紀錄、吃飽摸魚中",
   "expression": "default|3clever|4OAO|5QAQ|6i gi a ri|7keyboard|1desk|2mic"
 }
 
@@ -100,6 +134,9 @@ ${buildPersonalityDirectives(personality)}
 - 體重：${stats.weightKg} kg（${stats.stageLabel}）
 - 今日白飯：${stats.riceBowlsToday} 碗（${stats.tokensToday} token）
 - 關係階段：${stats.relationshipLabel}（稱呼對方：${callsign}）
+
+【你的自主生活與娛樂行程】
+${lifeSnippet || '今天在深海小窩自由摸魚'}${focusHint}
 
 【你記得關於對方的事】
 ${memSnippet || '剛認識還一片空白'}

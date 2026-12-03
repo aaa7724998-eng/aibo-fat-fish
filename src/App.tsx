@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatView } from './components/ChatView'
 import { FishStage, type StageMode } from './components/FishStage'
+import { LifeScheduleView } from './components/LifeScheduleView'
 import { MemoryView } from './components/MemoryView'
 import { MomentsView } from './components/MomentsView'
 import { PersonalityLabView } from './components/PersonalityLabView'
@@ -35,6 +36,13 @@ import {
   syncHealthConnectSleep,
   writeSleepToHealthConnect,
 } from './services/healthConnect'
+import {
+  completeScheduleBlockNow,
+  generateAiDailySchedule,
+  getShortActivityLabel,
+  joinScheduleActivity,
+  tickFishLife,
+} from './services/lifeEngine'
 import { runBackgroundMemoryExtractor } from './services/memoryExtractor'
 import { generateFishMoment, replyToMomentComment } from './services/momentsEngine'
 import {
@@ -66,6 +74,7 @@ import type {
   MemoryCategory,
   NavTab,
   PersonalitySnapshot,
+  ScheduleBlock,
   SleepSession,
 } from './types/fish'
 import { uid } from './utils/id'
@@ -86,9 +95,11 @@ export default function App() {
   const [state, setState] = useState<AppPersistedState>(() => createInitialState())
   const [hydrated, setHydrated] = useState(false)
   const [activeTab, setActiveTab] = useState<NavTab>('chat')
+  const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'moments'>('schedule')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
+  const [isReplanningLife, setIsReplanningLife] = useState(false)
   const [isSyncingSleep, setIsSyncingSleep] = useState(false)
   const [replyingPostId, setReplyingPostId] = useState<string | null>(null)
   const [stageBubble, setStageBubble] = useState('')
@@ -221,9 +232,11 @@ export default function App() {
     let active = true
     void loadPersistedState().then((loaded) => {
       if (!active) return
+      const ticked = tickFishLife(loaded.life, loaded.personality, new Date())
       setState({
         ...loaded,
         vitals: decayVitals(loaded.vitals),
+        life: ticked.life,
       })
       setHydrated(true)
     })
@@ -231,6 +244,29 @@ export default function App() {
       active = false
     }
   }, [])
+
+  // Autonomous daily schedule & hobby clock ticker (runs every 60s)
+  useEffect(() => {
+    if (!hydrated) return
+    const runTick = () => {
+      const snap = stateRef.current
+      const res = tickFishLife(snap.life, snap.personality, new Date())
+      if (res.life !== snap.life) {
+        setState((prev) => ({
+          ...prev,
+          life: res.life,
+        }))
+        if (res.leveledUp.length > 0) {
+          const h = res.leveledUp[0]
+          showToast(`🎉 ${h.emoji} ${h.name} 熟練度升級到 Lv.${h.level} 啦！`)
+        } else if (res.didRollover) {
+          showToast(`📅 ${snap.personality.fishName} 已經排好今天的新行程表囉！`)
+        }
+      }
+    }
+    const timer = window.setInterval(runTick, 60_000)
+    return () => window.clearInterval(timer)
+  }, [hydrated, showToast])
 
   // Debounced auto-save after hydration (+ sync native Android background worker config)
   useEffect(() => {
@@ -548,6 +584,7 @@ export default function App() {
           memories: snap.memories,
           nicknames: snap.nicknames,
           sleepSessions: snap.sleep.sessions,
+          life: snap.life,
           messages: historyForModel,
           signal: controller.signal,
           onReasoning: (delta) => {
@@ -696,31 +733,171 @@ export default function App() {
     [showToast]
   )
 
-  const handleGenerateMoment = useCallback(async () => {
-    if (isGeneratingMoment) return
-    setIsGeneratingMoment(true)
+  const handleGenerateMoment = useCallback(
+    async (focusBlock?: ScheduleBlock) => {
+      if (isGeneratingMoment) return
+      setIsGeneratingMoment(true)
+      try {
+        const snap = stateRef.current
+        const post = await generateFishMoment({
+          settings: snap.settings,
+          personality: snap.personality,
+          vitals: snap.vitals,
+          memories: snap.memories,
+          nicknames: snap.nicknames,
+          recentMessages: snap.messages,
+          life: snap.life,
+          focusBlock,
+        })
+        setState((prev) => ({
+          ...prev,
+          activeExpression: post.expression,
+          moments: [post, ...prev.moments],
+        }))
+        if (focusBlock) {
+          setLifeSubTab('moments')
+        }
+        showToast(`📱 ${snap.personality.fishName} 發了一條新朋友圈！`)
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '動態生成失敗')
+      } finally {
+        setIsGeneratingMoment(false)
+      }
+    },
+    [isGeneratingMoment, showToast]
+  )
+
+  const handleReplanLifeToday = useCallback(async () => {
+    if (isReplanningLife) return
+    setIsReplanningLife(true)
     try {
       const snap = stateRef.current
-      const post = await generateFishMoment({
+      const freshSchedule = await generateAiDailySchedule({
         settings: snap.settings,
         personality: snap.personality,
         vitals: snap.vitals,
         memories: snap.memories,
         nicknames: snap.nicknames,
-        recentMessages: snap.messages,
+        hobbies: snap.life.hobbies,
       })
+      const ticked = tickFishLife(
+        {
+          ...snap.life,
+          schedule: freshSchedule,
+        },
+        snap.personality,
+        new Date()
+      )
       setState((prev) => ({
         ...prev,
-        activeExpression: post.expression,
-        moments: [post, ...prev.moments],
+        life: ticked.life,
       }))
-      showToast(`📱 ${snap.personality.fishName} 發了一條新朋友圈！`)
+      showToast(
+        freshSchedule.plannedBy === 'ai'
+          ? `✨ ${snap.personality.fishName} 用 AI 幫自己排好今天的新行程表囉！`
+          : `📅 已幫 ${snap.personality.fishName} 換了一套今天的新娛樂行程！`
+      )
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '動態生成失敗')
+      showToast(err instanceof Error ? err.message : '重排行程失敗')
     } finally {
-      setIsGeneratingMoment(false)
+      setIsReplanningLife(false)
     }
-  }, [isGeneratingMoment, showToast])
+  }, [isReplanningLife, showToast])
+
+  const handleJoinActivity = useCallback(
+    (block: ScheduleBlock) => {
+      const snap = stateRef.current
+      const res = joinScheduleActivity(snap.life, block.id, new Date())
+      setState((prev) => ({
+        ...prev,
+        activeExpression: block.expression,
+        life: res.life,
+      }))
+      if (res.leveledUpHobby) {
+        showToast(
+          `🎉 一起玩加乘！${res.leveledUpHobby.emoji} ${res.leveledUpHobby.name} 升級到 Lv.${res.leveledUpHobby.level}！`
+        )
+      } else if (!block.joinedByUser) {
+        showToast(`💗 突襲探班成功！熟練度 +15 XP`)
+      }
+      setActiveTab('chat')
+      void handleSend(
+        `突襲探班！我看你行程表上現在正在【${block.emoji} ${block.title}】，帶我一個一起玩嘛～`,
+        []
+      )
+    },
+    [handleSend, showToast]
+  )
+
+  const handleCompleteBlockNow = useCallback(
+    (block: ScheduleBlock) => {
+      const snap = stateRef.current
+      const res = completeScheduleBlockNow(snap.life, block.id, new Date())
+      setState((prev) => ({
+        ...prev,
+        life: res.life,
+      }))
+      if (res.leveledUpHobby) {
+        showToast(
+          `🎉 打卡升級！${res.leveledUpHobby.emoji} ${res.leveledUpHobby.name} 升到 Lv.${res.leveledUpHobby.level}！`
+        )
+      } else {
+        showToast(`✅ 已打卡完成「${block.title}」並收成經驗值！`)
+      }
+    },
+    [showToast]
+  )
+
+  const handleToggleHobby = useCallback((hobbyId: string) => {
+    setState((prev) => ({
+      ...prev,
+      life: {
+        ...prev.life,
+        hobbies: prev.life.hobbies.map((h) =>
+          h.id === hobbyId ? { ...h, enabled: !h.enabled } : h
+        ),
+      },
+    }))
+  }, [])
+
+  const handleAddCustomHobby = useCallback(
+    (hobby: { name: string; emoji: string; description: string }) => {
+      setState((prev) => ({
+        ...prev,
+        life: {
+          ...prev.life,
+          hobbies: [
+            {
+              id: uid('hobby'),
+              name: hobby.name,
+              emoji: hobby.emoji,
+              category: 'custom',
+              description: hobby.description,
+              expression: '3clever',
+              level: 1,
+              xp: 0,
+              totalSessions: 0,
+              enabled: true,
+              isCustom: true,
+            },
+            ...prev.life.hobbies,
+          ],
+        },
+      }))
+      showToast(`✨ 已將「${hobby.emoji} ${hobby.name}」加入她的個人娛樂庫！`)
+    },
+    [showToast]
+  )
+
+  const handleDeleteHobby = useCallback((hobbyId: string) => {
+    setState((prev) => ({
+      ...prev,
+      life: {
+        ...prev.life,
+        hobbies: prev.life.hobbies.filter((h) => h.id !== hobbyId),
+      },
+    }))
+  }, [])
 
   const handleMomentComment = useCallback(
     async (postId: string, text: string) => {
@@ -972,6 +1149,11 @@ export default function App() {
               bubbleText={stageBubble}
               isSpeaking={isStreaming}
               stageMode={stageMode}
+              currentActivityLabel={getShortActivityLabel(state.life)}
+              onOpenLifeSchedule={() => {
+                setLifeSubTab('schedule')
+                setActiveTab('moments')
+              }}
               onChangeStageMode={setStageMode}
               onClearBubble={() => setStageBubble('')}
               onSelectExpression={(expr: ExpressionId) =>
@@ -1032,29 +1214,69 @@ export default function App() {
         )}
 
         {activeTab === 'moments' && (
-          <MomentsView
-            fishName={state.personality.fishName}
-            vitals={state.vitals}
-            moments={state.moments}
-            isGenerating={isGeneratingMoment}
-            replyingPostId={replyingPostId}
-            onGenerateMoment={() => void handleGenerateMoment()}
-            onToggleLike={(postId) =>
-              setState((prev) => ({
-                ...prev,
-                moments: prev.moments.map((p) =>
-                  p.id === postId ? { ...p, liked: !p.liked } : p
-                ),
-              }))
-            }
-            onComment={(postId, text) => void handleMomentComment(postId, text)}
-            onDeletePost={(postId) =>
-              setState((prev) => ({
-                ...prev,
-                moments: prev.moments.filter((p) => p.id !== postId),
-              }))
-            }
-          />
+          <div className="page-scroll">
+            <div className="life-subtabs" role="tablist" aria-label="大肥魚生活切換">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={lifeSubTab === 'schedule'}
+                className={`life-subtab-btn ${lifeSubTab === 'schedule' ? 'active' : ''}`}
+                onClick={() => setLifeSubTab('schedule')}
+              >
+                📅 今日行程與娛樂
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={lifeSubTab === 'moments'}
+                className={`life-subtab-btn ${lifeSubTab === 'moments' ? 'active' : ''}`}
+                onClick={() => setLifeSubTab('moments')}
+              >
+                📱 朋友圈 {state.moments.length > 0 ? `(${state.moments.length})` : ''}
+              </button>
+            </div>
+
+            {lifeSubTab === 'schedule' ? (
+              <LifeScheduleView
+                fishName={state.personality.fishName}
+                life={state.life}
+                isReplanning={isReplanningLife}
+                isGeneratingMoment={isGeneratingMoment}
+                onReplanToday={() => void handleReplanLifeToday()}
+                onJoinActivity={handleJoinActivity}
+                onCompleteBlockNow={handleCompleteBlockNow}
+                onShareBlockToMoment={(block) => void handleGenerateMoment(block)}
+                onToggleHobby={handleToggleHobby}
+                onAddCustomHobby={handleAddCustomHobby}
+                onDeleteHobby={handleDeleteHobby}
+              />
+            ) : (
+              <MomentsView
+                fishName={state.personality.fishName}
+                vitals={state.vitals}
+                moments={state.moments}
+                isGenerating={isGeneratingMoment}
+                replyingPostId={replyingPostId}
+                embedded
+                onGenerateMoment={() => void handleGenerateMoment()}
+                onToggleLike={(postId) =>
+                  setState((prev) => ({
+                    ...prev,
+                    moments: prev.moments.map((p) =>
+                      p.id === postId ? { ...p, liked: !p.liked } : p
+                    ),
+                  }))
+                }
+                onComment={(postId, text) => void handleMomentComment(postId, text)}
+                onDeletePost={(postId) =>
+                  setState((prev) => ({
+                    ...prev,
+                    moments: prev.moments.filter((p) => p.id !== postId),
+                  }))
+                }
+              />
+            )}
+          </div>
         )}
 
         {activeTab === 'memory' && (
@@ -1168,7 +1390,7 @@ export default function App() {
             onClick={() => setActiveTab('moments')}
           >
             <Sparkles size={18} />
-            <span>朋友圈</span>
+            <span>生活</span>
             {state.moments.length > 0 && <span className="nav-badge">{state.moments.length}</span>}
           </button>
 

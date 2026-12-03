@@ -4,6 +4,7 @@ import type {
   AppSettings,
   ChatMessage,
   ExpressionId,
+  FishLifeState,
   FishVitals,
   MemoryCategory,
   MemoryItem,
@@ -26,6 +27,7 @@ export interface StreamFishOptions {
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
+  life?: FishLifeState
   messages: ChatMessage[]
   signal: AbortSignal
   onChunk: (delta: string) => void
@@ -587,6 +589,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       memories: options.memories,
       nicknames: options.nicknames,
       sleepSessions: options.sleepSessions,
+      life: options.life,
       allowTools: !options.disableTools,
     })
 

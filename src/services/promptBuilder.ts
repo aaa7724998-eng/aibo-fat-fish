@@ -1,4 +1,5 @@
 import type {
+  FishLifeState,
   FishVitals,
   MemoryItem,
   NicknameRecord,
@@ -7,6 +8,7 @@ import type {
 } from '../types/fish'
 import { getRelationshipStage, getTimeSlotInfo, getWeightStage } from './fishEngine'
 import { summarizeSleepForPrompt } from './healthConnect'
+import { summarizeLifeForPrompt } from './lifeEngine'
 
 function describeLevel(value: number, low: string, mid: string, high: string): string {
   if (value <= 30) return low
@@ -63,13 +65,23 @@ export function buildFishSystemPrompt(params: {
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
   sleepSessions?: SleepSession[]
+  life?: FishLifeState
   allowTools?: boolean
 }): string {
-  const { personality, vitals, memories, nicknames, sleepSessions = [], allowTools = true } = params
+  const {
+    personality,
+    vitals,
+    memories,
+    nicknames,
+    sleepSessions = [],
+    life,
+    allowTools = true,
+  } = params
   const time = getTimeSlotInfo()
   const weightStage = getWeightStage(vitals.weightKg)
   const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt)
   const sleepSummary = summarizeSleepForPrompt(sleepSessions)
+  const lifeSummary = summarizeLifeForPrompt(life)
 
   const pinnedNick = nicknames.find((n) => n.pinned)?.nickname
   const latestNick = nicknames[0]?.nickname
@@ -122,6 +134,10 @@ export function buildFishSystemPrompt(params: {
     ? `\n【使用者的真實健康／睡眠狀態】\n${sleepSummary}（若對方剛起床、熬夜或聊到精神狀態，你可以自然地用你的人設關心或吐槽對方的睡眠！）`
     : ''
 
+  const lifeBlock = lifeSummary
+    ? `\n【你有自己的自主生活與今日行程表（非常重要！）】\n${lifeSummary}\n（當對方問你在幹嘛、或聊到日常時，請自然聊起你此刻正在執行的行程、你的興趣與今天剛做完的事，就像一個真的有自己生活節奏的活潑伴侶！）`
+    : ''
+
   return `你是「${personality.fishName}」——結合了 Aibo 靈動二次元形象與網路爆紅「藍色大肥魚／鯨魚娘」靈魂的專屬養成系 AI 伴侶。
 你使用自然、道地、有活人感的繁體中文（台灣口語自然即可，偶爾玩點大肥魚／白飯／魚片梗），回覆節奏像在手機上即時傳訊息一樣自然，不要寫成制式公文或條列簡報（除非對方真的問技術／知識問題需要結構化整理）。
 
@@ -131,7 +147,7 @@ export function buildFishSystemPrompt(params: {
 - 吃白飯紀錄：今天吃了 ${vitals.riceBowlsToday.toFixed(1)} 碗白飯（約 ${vitals.todayTokensFed} token），累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗
 - 飽食度：${Math.round(vitals.fullness)}/100｜目前狀態：${vitals.moodLabel}
 - 你與對方的關係階段：${rel.label}（${rel.hint}）
-- 你目前常叫對方：「${activeCallsign}」${sleepBlock}
+- 你目前常叫對方：「${activeCallsign}」${sleepBlock}${lifeBlock}
 
 【你的性格參數（請忠實呈現這組實驗人格）】
 ${buildPersonalityDirectives(personality)}

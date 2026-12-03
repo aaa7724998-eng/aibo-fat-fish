@@ -91,6 +91,7 @@ class FishBackgroundPlugin : Plugin() {
             .putString("weightKg", call.getString("weightKg", "38.0"))
             .putString("personalitySummary", call.getString("personalitySummary", ""))
             .putString("lastSleepSummary", call.getString("lastSleepSummary", ""))
+            .putString("currentActivity", call.getString("currentActivity", ""))
             .apply()
         call.resolve(JSObject().put("synced", true))
     }

@@ -2,6 +2,7 @@ import { DEFAULT_PERSONALITY } from '../config/presets'
 import { DEFAULT_SETTINGS } from '../config/providers'
 import type { AppPersistedState, MemoryItem } from '../types/fish'
 import { createInitialVitals } from './fishEngine'
+import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
 
 const DB_NAME = 'aibo_fat_fish_db'
 const STORE_NAME = 'state'
@@ -10,10 +11,11 @@ const FALLBACK_LS_KEY = 'aibo_fat_fish_state_v1'
 const CURRENT_VERSION = 1
 
 export function createInitialState(): AppPersistedState {
+  const personality = structuredClone(DEFAULT_PERSONALITY)
   return {
     version: CURRENT_VERSION,
     settings: structuredClone(DEFAULT_SETTINGS),
-    personality: structuredClone(DEFAULT_PERSONALITY),
+    personality,
     snapshots: [],
     vitals: createInitialVitals(),
     sleep: {
@@ -22,6 +24,7 @@ export function createInitialState(): AppPersistedState {
       lastSyncedAt: null,
       sessions: [],
     },
+    life: createInitialLifeState(personality),
     memories: [],
     nicknames: [],
     messages: [],
@@ -33,6 +36,35 @@ export function createInitialState(): AppPersistedState {
 function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): AppPersistedState {
   const base = createInitialState()
   if (!raw || typeof raw !== 'object') return base
+
+  const mergedPersonality = {
+    ...base.personality,
+    ...(raw.personality ?? {}),
+    traits: {
+      ...base.personality.traits,
+      ...(raw.personality?.traits ?? {}),
+    },
+  }
+
+  const rawLife = raw.life
+  const mergedLife =
+    rawLife && typeof rawLife === 'object'
+      ? {
+          hobbies:
+            Array.isArray(rawLife.hobbies) && rawLife.hobbies.length > 0
+              ? rawLife.hobbies
+              : structuredClone(DEFAULT_HOBBIES),
+          schedule:
+            rawLife.schedule && Array.isArray(rawLife.schedule.blocks)
+              ? rawLife.schedule
+              : createInitialLifeState(mergedPersonality).schedule,
+          logs: Array.isArray(rawLife.logs) ? rawLife.logs : [],
+          totalCompletedActivities:
+            typeof rawLife.totalCompletedActivities === 'number'
+              ? rawLife.totalCompletedActivities
+              : 0,
+        }
+      : createInitialLifeState(mergedPersonality)
 
   return {
     version: CURRENT_VERSION,
@@ -46,14 +78,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
         claude: { ...base.settings.providers.claude, ...(raw.settings?.providers?.claude ?? {}) },
       },
     },
-    personality: {
-      ...base.personality,
-      ...(raw.personality ?? {}),
-      traits: {
-        ...base.personality.traits,
-        ...(raw.personality?.traits ?? {}),
-      },
-    },
+    personality: mergedPersonality,
     snapshots: Array.isArray(raw.snapshots) ? raw.snapshots : [],
     vitals: {
       ...base.vitals,
@@ -64,6 +89,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
       ...(raw.sleep ?? {}),
       sessions: Array.isArray(raw.sleep?.sessions) ? raw.sleep.sessions : [],
     },
+    life: mergedLife,
     memories: Array.isArray(raw.memories) ? raw.memories : [],
     nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
     messages: Array.isArray(raw.messages) ? raw.messages : [],

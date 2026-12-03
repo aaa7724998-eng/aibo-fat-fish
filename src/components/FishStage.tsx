@@ -24,6 +24,8 @@ interface FishStageProps {
   bubbleText: string
   isSpeaking: boolean
   stageMode: StageMode
+  currentActivityLabel?: string
+  onOpenLifeSchedule?: () => void
   onChangeStageMode: (mode: StageMode) => void
   onClearBubble: () => void
   onSelectExpression: (expr: ExpressionId) => void
@@ -85,6 +87,8 @@ export function FishStage({
   bubbleText,
   isSpeaking,
   stageMode,
+  currentActivityLabel,
+  onOpenLifeSchedule,
   onChangeStageMode,
   onClearBubble,
   onSelectExpression,
@@ -502,9 +506,20 @@ export function FishStage({
               </div>
             )}
 
-            {stageMode === 'hero' && (
-              <div className="stage-hint-pill">👆 輕戳互動 · 長按摸頭 💗</div>
-            )}
+            {stageMode === 'hero' &&
+              (currentActivityLabel ? (
+                <button
+                  type="button"
+                  className="stage-hint-pill stage-activity-pill"
+                  onClick={onOpenLifeSchedule}
+                  title="查看大肥魚今日自主行程表"
+                >
+                  <span className="life-live-dot" />
+                  <span>正在：{currentActivityLabel} ▸</span>
+                </button>
+              ) : (
+                <div className="stage-hint-pill">👆 輕戳互動 · 長按摸頭 💗</div>
+              ))}
 
             <div className="stage-vitals-strip">
               <div className="vitals-badges">

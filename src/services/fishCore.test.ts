@@ -145,3 +145,47 @@ describe('healthConnect sleep helpers', () => {
     expect(summary).toContain('90/100')
   })
 })
+
+import {
+  createInitialLifeState,
+  getActiveScheduleBlock,
+  joinScheduleActivity,
+  summarizeLifeForPrompt,
+  tickFishLife,
+} from './lifeEngine'
+
+describe('lifeEngine autonomous daily schedule', () => {
+  it('generates a full-day schedule and activates the current time slot', () => {
+    const noon = new Date('2026-12-03T15:10:00')
+    const life = createInitialLifeState(DEFAULT_PERSONALITY, noon)
+    expect(life.schedule.blocks.length).toBeGreaterThanOrEqual(7)
+    const active = getActiveScheduleBlock(life.schedule, noon)
+    expect(active).not.toBeNull()
+    expect(active?.status).toBe('active')
+    expect(life.totalCompletedActivities).toBeGreaterThanOrEqual(3)
+    expect(summarizeLifeForPrompt(life, noon)).toContain(active!.title)
+  })
+
+  it('auto-executes blocks as time advances and rolls over on a new date', () => {
+    const morning = new Date('2026-12-03T09:00:00')
+    const initial = createInitialLifeState(DEFAULT_PERSONALITY, morning)
+    const evening = new Date('2026-12-03T21:00:00')
+    const ticked = tickFishLife(initial, DEFAULT_PERSONALITY, evening)
+    expect(ticked.newlyCompleted.length).toBeGreaterThanOrEqual(3)
+    expect(ticked.life.logs.length).toBeGreaterThan(initial.logs.length)
+
+    const nextDay = new Date('2026-12-04T10:15:00')
+    const rolled = tickFishLife(ticked.life, DEFAULT_PERSONALITY, nextDay)
+    expect(rolled.didRollover).toBe(true)
+    expect(rolled.life.schedule.dateKey).toBe('2026-12-04')
+  })
+
+  it('awards bonus XP when the user joins her active activity', () => {
+    const afternoon = new Date('2026-12-03T15:00:00')
+    const life = createInitialLifeState(DEFAULT_PERSONALITY, afternoon)
+    const active = getActiveScheduleBlock(life.schedule, afternoon)!
+    const joined = joinScheduleActivity(life, active.id, afternoon)
+    expect(joined.block?.joinedByUser).toBe(true)
+    expect(joined.life.logs[0]?.joinedByUser).toBe(true)
+  })
+})

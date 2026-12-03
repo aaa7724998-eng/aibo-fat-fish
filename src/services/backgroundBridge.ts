@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getActiveModelId } from '../config/providers'
 import type { AppPersistedState } from '../types/fish'
 import { summarizeSleepForPrompt } from './healthConnect'
+import { getShortActivityLabel } from './lifeEngine'
 
 export type OverlayMode = 'live2d' | 'orb'
 export type OverlaySize = 'small' | 'medium' | 'large'
@@ -35,6 +36,7 @@ interface FishBackgroundPluginInterface {
     weightKg: string
     personalitySummary: string
     lastSleepSummary: string
+    currentActivity: string
   }) => Promise<{ synced: boolean }>
   requestOverlayPermission: () => Promise<{ granted: boolean; openedSettings?: boolean }>
   startOverlay: () => Promise<{ running: boolean }>
@@ -137,6 +139,7 @@ export async function syncNativeBackgroundConfig(state: AppPersistedState): Prom
       weightKg: state.vitals.weightKg.toFixed(1),
       personalitySummary,
       lastSleepSummary: summarizeSleepForPrompt(state.sleep.sessions),
+      currentActivity: getShortActivityLabel(state.life),
     })
   } catch {
     // ignore

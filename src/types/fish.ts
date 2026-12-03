@@ -211,6 +211,75 @@ export interface SleepState {
   sessions: SleepSession[]
 }
 
+export type HobbyCategory =
+  | 'gaming'
+  | 'anime'
+  | 'cooking'
+  | 'music'
+  | 'art'
+  | 'reading'
+  | 'custom'
+
+export interface FishHobby {
+  id: string
+  name: string
+  emoji: string
+  category: HobbyCategory
+  description: string
+  expression: ExpressionId
+  level: number
+  xp: number
+  totalSessions: number
+  enabled: boolean
+  isCustom?: boolean
+}
+
+export type ScheduleBlockStatus = 'upcoming' | 'active' | 'done'
+
+export interface ScheduleBlock {
+  id: string
+  startMin: number
+  endMin: number
+  title: string
+  detail: string
+  innerThought: string
+  hobbyId?: string
+  emoji: string
+  expression: ExpressionId
+  status: ScheduleBlockStatus
+  outcomeLog?: string
+  joinedByUser?: boolean
+  completedAt?: number
+}
+
+export interface DailySchedule {
+  dateKey: string
+  themeTitle: string
+  plannedBy: 'auto' | 'ai'
+  generatedAt: number
+  blocks: ScheduleBlock[]
+}
+
+export interface LifeLogEntry {
+  id: string
+  dateKey: string
+  timeLabel: string
+  emoji: string
+  title: string
+  outcome: string
+  xpGained: number
+  hobbyName?: string
+  joinedByUser?: boolean
+  createdAt: number
+}
+
+export interface FishLifeState {
+  hobbies: FishHobby[]
+  schedule: DailySchedule
+  logs: LifeLogEntry[]
+  totalCompletedActivities: number
+}
+
 export type NavTab = 'chat' | 'sleep' | 'moments' | 'memory' | 'lab'
 
 export interface AppPersistedState {
@@ -220,6 +289,7 @@ export interface AppPersistedState {
   snapshots: PersonalitySnapshot[]
   vitals: FishVitals
   sleep: SleepState
+  life: FishLifeState
   memories: MemoryItem[]
   nicknames: NicknameRecord[]
   messages: ChatMessage[]

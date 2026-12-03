@@ -10,6 +10,7 @@ interface MomentsViewProps {
   moments: MomentPost[]
   isGenerating: boolean
   replyingPostId: string | null
+  embedded?: boolean
   onGenerateMoment: () => void
   onToggleLike: (postId: string) => void
   onComment: (postId: string, text: string) => void
@@ -28,6 +29,7 @@ export function MomentsView({
   moments,
   isGenerating,
   replyingPostId,
+  embedded = false,
   onGenerateMoment,
   onToggleLike,
   onComment,
@@ -44,7 +46,7 @@ export function MomentsView({
   }
 
   return (
-    <div className="page-scroll">
+    <div className={embedded ? 'life-embedded-stack' : 'page-scroll'}>
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">📱 {fishName} 的朋友圈</h2>

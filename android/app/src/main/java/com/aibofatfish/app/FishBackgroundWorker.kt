@@ -51,6 +51,7 @@ class FishBackgroundWorker(
         val weightKg = prefs.getString("weightKg", "38.0") ?: "38.0"
         val personalitySummary = prefs.getString("personalitySummary", "傲嬌、貪吃白飯、嘴硬心軟") ?: ""
         val cachedSleepSummary = prefs.getString("lastSleepSummary", "") ?: ""
+        val currentActivity = prefs.getString("currentActivity", "") ?: ""
         val slot = inputData.getString("slot") ?: detectSlot()
 
         // Try reading fresh sleep data directly from Android Health Connect (last 36h)
@@ -67,6 +68,7 @@ class FishBackgroundWorker(
                 weightKg = weightKg,
                 personalitySummary = personalitySummary,
                 sleepSummary = liveSleepSummary,
+                currentActivity = currentActivity,
                 slot = slot,
             )
         } else {
@@ -153,6 +155,7 @@ class FishBackgroundWorker(
         weightKg: String,
         personalitySummary: String,
         sleepSummary: String,
+        currentActivity: String,
         slot: String,
     ): String? {
         val timeDesc = when (slot) {
@@ -161,8 +164,9 @@ class FishBackgroundWorker(
             else -> "白天的日常摸魚討白飯冒泡"
         }
         val sleepInfo = if (sleepSummary.isNotBlank()) "使用者的真實睡眠狀態：$sleepSummary。" else ""
+        val activityInfo = if (currentActivity.isNotBlank()) "你現在自己的生活行程是：$currentActivity。" else ""
         val prompt =
-            "你是「$fishName」，稱呼對方「$callsign」，目前體重 $weightKg kg。性格：$personalitySummary。$sleepInfo " +
+            "你是「$fishName」，稱呼對方「$callsign」，目前體重 $weightKg kg。性格：$personalitySummary。$sleepInfo $activityInfo " +
                 "現在請寫一則要跳在對方手機通知欄的「$timeDesc」推播訊息。要求：繁體中文、像真人即時傳訊息、35～55字以內、不要加引號、不要加 [OS] 標籤，直接輸出通知正文。"
 
         return try {
