@@ -35,6 +35,46 @@ class FishBackgroundPlugin : Plugin() {
         res.put("overlayRunning", FishOverlayService.isRunning)
         res.put("bgAiEnabled", prefs.getBoolean("bgAiEnabled", false))
         res.put("lastAiPushText", prefs.getString("lastAiPushText", "") ?: "")
+        res.put("overlayMode", prefs.getString(FishOverlayService.PREF_OVERLAY_MODE, "live2d") ?: "live2d")
+        res.put("overlaySize", prefs.getString(FishOverlayService.PREF_OVERLAY_SIZE, "medium") ?: "medium")
+        res.put("overlayAlpha", prefs.getInt(FishOverlayService.PREF_OVERLAY_ALPHA, 100))
+        call.resolve(res)
+    }
+
+    @PluginMethod
+    fun updateOverlayPrefs(call: PluginCall) {
+        val prefs = context.getSharedPreferences(FishBackgroundWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        call.getString("overlayMode")?.let { mode ->
+            if (mode == "live2d" || mode == "orb") {
+                editor.putString(FishOverlayService.PREF_OVERLAY_MODE, mode)
+            }
+        }
+        call.getString("overlaySize")?.let { size ->
+            if (size == "small" || size == "medium" || size == "large") {
+                editor.putString(FishOverlayService.PREF_OVERLAY_SIZE, size)
+            }
+        }
+        call.getInt("overlayAlpha")?.let { alpha ->
+            editor.putInt(FishOverlayService.PREF_OVERLAY_ALPHA, alpha.coerceIn(55, 100))
+        }
+        editor.apply()
+
+        if (FishOverlayService.isRunning) {
+            try {
+                val intent = Intent(context, FishOverlayService::class.java).apply {
+                    action = FishOverlayService.ACTION_UPDATE_PREFS
+                }
+                context.startService(intent)
+            } catch (_: Exception) {
+                // ignore
+            }
+        }
+
+        val res = JSObject()
+        res.put("overlayMode", prefs.getString(FishOverlayService.PREF_OVERLAY_MODE, "live2d") ?: "live2d")
+        res.put("overlaySize", prefs.getString(FishOverlayService.PREF_OVERLAY_SIZE, "medium") ?: "medium")
+        res.put("overlayAlpha", prefs.getInt(FishOverlayService.PREF_OVERLAY_ALPHA, 100))
         call.resolve(res)
     }
 

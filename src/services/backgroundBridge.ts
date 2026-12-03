@@ -3,12 +3,27 @@ import { getActiveModelId } from '../config/providers'
 import type { AppPersistedState } from '../types/fish'
 import { summarizeSleepForPrompt } from './healthConnect'
 
+export type OverlayMode = 'live2d' | 'orb'
+export type OverlaySize = 'small' | 'medium' | 'large'
+
 interface FishBackgroundPluginInterface {
   getStatus: () => Promise<{
     canDrawOverlay: boolean
     overlayRunning: boolean
     bgAiEnabled: boolean
     lastAiPushText: string
+    overlayMode?: OverlayMode
+    overlaySize?: OverlaySize
+    overlayAlpha?: number
+  }>
+  updateOverlayPrefs: (opts: {
+    overlayMode?: OverlayMode
+    overlaySize?: OverlaySize
+    overlayAlpha?: number
+  }) => Promise<{
+    overlayMode: OverlayMode
+    overlaySize: OverlaySize
+    overlayAlpha: number
   }>
   syncConfig: (opts: {
     fishName: string
@@ -40,6 +55,9 @@ export interface BackgroundStatus {
   overlayRunning: boolean
   bgAiEnabled: boolean
   lastAiPushText: string
+  overlayMode: OverlayMode
+  overlaySize: OverlaySize
+  overlayAlpha: number
 }
 
 export async function getBackgroundStatus(): Promise<BackgroundStatus> {
@@ -50,6 +68,9 @@ export async function getBackgroundStatus(): Promise<BackgroundStatus> {
       overlayRunning: false,
       bgAiEnabled: false,
       lastAiPushText: '',
+      overlayMode: 'live2d',
+      overlaySize: 'medium',
+      overlayAlpha: 100,
     }
   }
   try {
@@ -60,6 +81,10 @@ export async function getBackgroundStatus(): Promise<BackgroundStatus> {
       overlayRunning: Boolean(res.overlayRunning),
       bgAiEnabled: Boolean(res.bgAiEnabled),
       lastAiPushText: res.lastAiPushText || '',
+      overlayMode: res.overlayMode === 'orb' ? 'orb' : 'live2d',
+      overlaySize:
+        res.overlaySize === 'small' || res.overlaySize === 'large' ? res.overlaySize : 'medium',
+      overlayAlpha: typeof res.overlayAlpha === 'number' ? res.overlayAlpha : 100,
     }
   } catch {
     return {
@@ -68,8 +93,26 @@ export async function getBackgroundStatus(): Promise<BackgroundStatus> {
       overlayRunning: false,
       bgAiEnabled: false,
       lastAiPushText: '',
+      overlayMode: 'live2d',
+      overlaySize: 'medium',
+      overlayAlpha: 100,
     }
   }
+}
+
+export async function updateFloatingPetPrefs(opts: {
+  overlayMode?: OverlayMode
+  overlaySize?: OverlaySize
+  overlayAlpha?: number
+}): Promise<{ overlayMode: OverlayMode; overlaySize: OverlaySize; overlayAlpha: number }> {
+  if (!Capacitor.isNativePlatform()) {
+    return {
+      overlayMode: opts.overlayMode ?? 'live2d',
+      overlaySize: opts.overlaySize ?? 'medium',
+      overlayAlpha: opts.overlayAlpha ?? 100,
+    }
+  }
+  return FishBackground.updateOverlayPrefs(opts)
 }
 
 export async function syncNativeBackgroundConfig(state: AppPersistedState): Promise<void> {

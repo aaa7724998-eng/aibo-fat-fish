@@ -19,11 +19,14 @@ import { testProviderConnection } from '../services/aiClient'
 import {
   type BackgroundStatus,
   getBackgroundStatus,
+  type OverlayMode,
+  type OverlaySize,
   requestFloatingOverlayPermission,
   setBackgroundAiPush,
   startFloatingPet,
   stopFloatingPet,
   triggerTestBackgroundAiPush,
+  updateFloatingPetPrefs,
 } from '../services/backgroundBridge'
 import { isNativeAndroid } from '../services/nativeBridge'
 import {
@@ -83,6 +86,9 @@ export function SettingsModal({
     overlayRunning: false,
     bgAiEnabled: false,
     lastAiPushText: '',
+    overlayMode: 'live2d',
+    overlaySize: 'medium',
+    overlayAlpha: 100,
   })
 
   const [appVer, setAppVer] = useState<{ isNative: boolean; versionCode: number; versionName: string }>({
@@ -554,11 +560,11 @@ export function SettingsModal({
             }}
           >
             <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Layers size={15} /> 背景模式：桌面懸浮球 ＋ AI 早晚安推播
+              <Layers size={15} /> 背景模式：動態立繪桌寵 ＋ AI 早晚安推播
             </strong>
 
             <div style={{ fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-              <strong>✨ 動態 Live2D 立繪桌寵</strong>：滑其他 App 時，去背透明的 Aibo Live2D 會直接站在螢幕邊邊眨眼、看四周、被戳變表情、長按摸頭，也能隨時一鍵切回省電圓球！
+              <strong>✨ 獨立雙視窗桌寵</strong>：點立繪開氣泡不跳位、不切邊，支援拖曳貼邊半隱藏、點擊外面自動收氣泡，並可即時切換大小與透明度！
             </div>
 
             <div className="chip-row">
@@ -571,7 +577,7 @@ export function SettingsModal({
                       const r = await requestFloatingOverlayPermission()
                       if (r.granted) {
                         setBgStatus(await getBackgroundStatus())
-                        onToast('✅ 已有懸浮視窗權限，現在可以啟動懸浮球！')
+                        onToast('✅ 已有懸浮視窗權限，現在可以啟動桌寵！')
                       } else {
                         onToast('請在系統頁面打開「允許顯示在其他應用程式上層」再返回')
                       }
@@ -591,19 +597,100 @@ export function SettingsModal({
                   try {
                     if (bgStatus.overlayRunning) {
                       await stopFloatingPet()
-                      onToast('已收起桌面懸浮球')
+                      onToast('已收起桌面桌寵')
                     } else {
                       await startFloatingPet()
-                      onToast('🫧 大肥魚懸浮球已上浮到桌面！按 Home 鍵看看～')
+                      onToast('✨ 大肥魚立繪桌寵已上浮！按 Home 鍵看看～')
                     }
                     setBgStatus(await getBackgroundStatus())
                   } catch (e) {
-                    onToast(e instanceof Error ? e.message : '懸浮球操作失敗')
+                    onToast(e instanceof Error ? e.message : '桌寵操作失敗')
                   }
                 }}
               >
-                <Layers size={13} /> {bgStatus.overlayRunning ? '收起桌面懸浮球' : '開啟桌面懸浮球'}
+                <Layers size={13} /> {bgStatus.overlayRunning ? '收起桌面桌寵' : '開啟桌面桌寵'}
               </button>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 7,
+                padding: '9px 10px',
+                borderRadius: 12,
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>顯示樣式</span>
+                <div className="chip-row">
+                  {(['live2d', 'orb'] as OverlayMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={`btn sm ${bgStatus.overlayMode === mode ? 'primary' : ''}`}
+                      onClick={async () => {
+                        const updated = await updateFloatingPetPrefs({ overlayMode: mode })
+                        setBgStatus((prev) => ({ ...prev, ...updated }))
+                      }}
+                    >
+                      {mode === 'live2d' ? '✨ 動態立繪' : '🫧 省電圓球'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>立繪大小</span>
+                <div className="chip-row">
+                  {(
+                    [
+                      { id: 'small', label: '小 S' },
+                      { id: 'medium', label: '中 M' },
+                      { id: 'large', label: '大 L' },
+                    ] as { id: OverlaySize; label: string }[]
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`btn sm ${bgStatus.overlaySize === item.id ? 'primary' : ''}`}
+                      onClick={async () => {
+                        const updated = await updateFloatingPetPrefs({
+                          overlayMode: 'live2d',
+                          overlaySize: item.id,
+                        })
+                        setBgStatus((prev) => ({ ...prev, ...updated }))
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-secondary)' }}>防遮擋透度</span>
+                <div className="chip-row">
+                  {[
+                    { val: 100, label: '清晰 100%' },
+                    { val: 72, label: '微透 72%' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      className={`btn sm ${(bgStatus.overlayAlpha >= 95 ? 100 : 72) === opt.val ? 'primary' : ''}`}
+                      onClick={async () => {
+                        const updated = await updateFloatingPetPrefs({ overlayAlpha: opt.val })
+                        setBgStatus((prev) => ({ ...prev, ...updated }))
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div
