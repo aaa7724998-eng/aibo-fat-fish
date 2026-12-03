@@ -189,3 +189,36 @@ describe('lifeEngine autonomous daily schedule', () => {
     expect(joined.life.logs[0]?.joinedByUser).toBe(true)
   })
 })
+
+import { recordRealArtifact, recordUserGameResult } from './lifeEngine'
+import { createFishSoloGameArtifact, sanitizeSvgMarkup } from './realEntertainment'
+
+describe('realEntertainment & artifact recording', () => {
+  it('sanitizes SVG artwork safely by stripping scripts and inline handlers', () => {
+    const dirty =
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>evil()</script><circle cx="10" cy="10" r="5" onclick="hack()"/></svg>'
+    const clean = sanitizeSvgMarkup(dirty)
+    expect(clean).not.toBeNull()
+    expect(clean).not.toContain('<script')
+    expect(clean).not.toContain('onload')
+    expect(clean).not.toContain('onclick')
+    expect(clean).toContain('<circle')
+  })
+
+  it('records real artifacts & user mini-game high scores into life state and prompt summary', () => {
+    const now = new Date('2026-12-03T16:00:00')
+    const base = createInitialLifeState(DEFAULT_PERSONALITY, now)
+    const solo = createFishSoloGameArtifact(base.fishBestGameScore)
+    const withSolo = recordRealArtifact(base, solo, now)
+    expect(withSolo.life.artifacts.length).toBe(1)
+
+    const played = recordUserGameResult(
+      withSolo.life,
+      { score: 345, maxCombo: 14, riceCaught: 19 },
+      now
+    )
+    expect(played.isNewRecord).toBe(true)
+    expect(played.life.userBestGameScore).toBe(345)
+    expect(summarizeLifeForPrompt(played.life, now)).toContain('345 分')
+  })
+})

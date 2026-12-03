@@ -273,10 +273,32 @@ export interface LifeLogEntry {
   createdAt: number
 }
 
+export type ArtifactKind = 'anime' | 'wiki' | 'music' | 'art' | 'game'
+
+export interface HobbyArtifact {
+  id: string
+  kind: ArtifactKind
+  hobbyId?: string
+  title: string
+  subtitle?: string
+  summary: string
+  fishReview: string
+  imageUrl?: string
+  sourceUrl?: string
+  audioPreviewUrl?: string
+  svgMarkup?: string
+  badge?: string
+  score?: number
+  createdAt: number
+}
+
 export interface FishLifeState {
   hobbies: FishHobby[]
   schedule: DailySchedule
   logs: LifeLogEntry[]
+  artifacts: HobbyArtifact[]
+  userBestGameScore: number
+  fishBestGameScore: number
   totalCompletedActivities: number
 }
 

@@ -59,6 +59,11 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
               ? rawLife.schedule
               : createInitialLifeState(mergedPersonality).schedule,
           logs: Array.isArray(rawLife.logs) ? rawLife.logs : [],
+          artifacts: Array.isArray(rawLife.artifacts) ? rawLife.artifacts : [],
+          userBestGameScore:
+            typeof rawLife.userBestGameScore === 'number' ? rawLife.userBestGameScore : 0,
+          fishBestGameScore:
+            typeof rawLife.fishBestGameScore === 'number' ? rawLife.fishBestGameScore : 220,
           totalCompletedActivities:
             typeof rawLife.totalCompletedActivities === 'number'
               ? rawLife.totalCompletedActivities

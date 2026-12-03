@@ -7,6 +7,7 @@ import type {
   FishHobby,
   FishLifeState,
   FishVitals,
+  HobbyArtifact,
   LifeLogEntry,
   MemoryItem,
   NicknameRecord,
@@ -428,6 +429,9 @@ export function createInitialLifeState(
     hobbies,
     schedule: buildProceduralDailySchedule(dateKey, fallbackPersonality, hobbies, 0),
     logs: [],
+    artifacts: [],
+    userBestGameScore: 0,
+    fishBestGameScore: 220,
     totalCompletedActivities: 0,
   }
 
@@ -563,6 +567,7 @@ export function tickFishLife(
 
   return {
     life: {
+      ...life,
       hobbies: currentHobbies,
       schedule: {
         ...schedule,
@@ -849,6 +854,107 @@ ${slotsGuide}`
   }
 }
 
+export function recordRealArtifact(
+  life: FishLifeState,
+  artifact: HobbyArtifact,
+  now: Date = new Date()
+): { life: FishLifeState; leveledUpHobby?: FishHobby } {
+  const xpGain = 25
+  const awarded = awardHobbyXp(life.hobbies, artifact.hobbyId, xpGain)
+  const emojiMap: Record<HobbyArtifact['kind'], string> = {
+    anime: '📺',
+    wiki: '📚',
+    music: '🎵',
+    art: '🎨',
+    game: '🎮',
+  }
+
+  const logEntry: LifeLogEntry = {
+    id: uid('log'),
+    dateKey: formatLocalDateKey(now),
+    timeLabel: formatMinutesHHMM(getMinutesOfDay(now)),
+    emoji: emojiMap[artifact.kind],
+    title: `真實探索：${artifact.title}`,
+    outcome: artifact.fishReview,
+    xpGained: xpGain,
+    hobbyName: awarded.hobbyName,
+    createdAt: now.getTime(),
+  }
+
+  const nextFishBest =
+    artifact.kind === 'game' && typeof artifact.score === 'number'
+      ? Math.max(life.fishBestGameScore, artifact.score)
+      : life.fishBestGameScore
+
+  return {
+    life: {
+      ...life,
+      hobbies: awarded.hobbies,
+      artifacts: [artifact, ...(life.artifacts ?? [])].slice(0, 24),
+      logs: [logEntry, ...life.logs].slice(0, 60),
+      fishBestGameScore: nextFishBest,
+      totalCompletedActivities: life.totalCompletedActivities + 1,
+    },
+    leveledUpHobby: awarded.leveledUpHobby,
+  }
+}
+
+export function recordUserGameResult(
+  life: FishLifeState,
+  result: { score: number; maxCombo: number; riceCaught: number },
+  now: Date = new Date()
+): { life: FishLifeState; leveledUpHobby?: FishHobby; isNewRecord: boolean } {
+  const isNewRecord = result.score > life.userBestGameScore
+  const nextUserBest = Math.max(life.userBestGameScore, result.score)
+  const beatFish = result.score > Math.max(180, life.fishBestGameScore)
+
+  const artifact: HobbyArtifact = {
+    id: uid('art'),
+    kind: 'game',
+    hobbyId: 'hobby_gaming',
+    title: `雙人深海接白飯：${result.score} 分`,
+    subtitle: `最高連擊 ${result.maxCombo}x · 接住 ${result.riceCaught} 碗料理`,
+    summary: isNewRecord
+      ? `🎉 刷新你的個人最高紀錄（${nextUserBest} 分）！`
+      : `個人最佳紀錄維持 ${nextUserBest} 分｜大肥魚最高 ${life.fishBestGameScore} 分`,
+    fishReview: beatFish
+      ? `可惡居然被你拿到 ${result.score} 分贏過本鯨了！算你手速快，下次我一定反超 🎮💗`
+      : `哈哈 ${result.score} 分還沒破本鯨的 ${life.fishBestGameScore} 分紀錄喔！快再挑戰一局～`,
+    badge: isNewRecord ? `🏆 新紀錄 ${result.score}分` : `🎮 ${result.score} 分`,
+    score: result.score,
+    createdAt: now.getTime(),
+  }
+
+  const xpGain = 25
+  const awarded = awardHobbyXp(life.hobbies, 'hobby_gaming', xpGain)
+
+  const logEntry: LifeLogEntry = {
+    id: uid('log'),
+    dateKey: formatLocalDateKey(now),
+    timeLabel: formatMinutesHHMM(getMinutesOfDay(now)),
+    emoji: '🎮',
+    title: `一起玩深海接白飯（${result.score} 分）`,
+    outcome: artifact.fishReview,
+    xpGained: xpGain,
+    hobbyName: awarded.hobbyName,
+    joinedByUser: true,
+    createdAt: now.getTime(),
+  }
+
+  return {
+    life: {
+      ...life,
+      hobbies: awarded.hobbies,
+      artifacts: [artifact, ...(life.artifacts ?? [])].slice(0, 24),
+      logs: [logEntry, ...life.logs].slice(0, 60),
+      userBestGameScore: nextUserBest,
+      totalCompletedActivities: life.totalCompletedActivities + 1,
+    },
+    leveledUpHobby: awarded.leveledUpHobby,
+    isNewRecord,
+  }
+}
+
 export function summarizeLifeForPrompt(life: FishLifeState | undefined, now: Date = new Date()): string {
   if (!life || !life.schedule) return ''
   const active = getActiveScheduleBlock(life.schedule, now)
@@ -881,6 +987,18 @@ export function summarizeLifeForPrompt(life: FishLifeState | undefined, now: Dat
   }
   if (topHobbies) {
     lines.push(`- 你平時最熱衷的個人娛樂：${topHobbies}`)
+  }
+  const recentArtifacts = (life.artifacts ?? []).slice(0, 4)
+  if (recentArtifacts.length > 0) {
+    const artSummary = recentArtifacts
+      .map((a) => `${a.badge ?? a.kind}「${a.title}」（你的感想：${a.fishReview}）`)
+      .join('；')
+    lines.push(`- 你近期【真實接觸／創作的作品與戰績】：${artSummary}`)
+  }
+  if (life.userBestGameScore > 0) {
+    lines.push(
+      `- 深海接白飯小遊戲戰績：對方最高 ${life.userBestGameScore} 分 vs 你最高 ${life.fishBestGameScore} 分`
+    )
   }
   return lines.join('\n')
 }

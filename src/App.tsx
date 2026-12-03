@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatView } from './components/ChatView'
+import { FishMiniGameModal } from './components/FishMiniGameModal'
 import { FishStage, type StageMode } from './components/FishStage'
 import { LifeScheduleView } from './components/LifeScheduleView'
 import { MemoryView } from './components/MemoryView'
@@ -41,6 +42,8 @@ import {
   generateAiDailySchedule,
   getShortActivityLabel,
   joinScheduleActivity,
+  recordRealArtifact,
+  recordUserGameResult,
   tickFishLife,
 } from './services/lifeEngine'
 import { runBackgroundMemoryExtractor } from './services/memoryExtractor'
@@ -52,6 +55,10 @@ import {
   syncNativeStatusBar,
 } from './services/nativeBridge'
 import { buildFishSystemPrompt } from './services/promptBuilder'
+import {
+  mapHobbyToArtifactKind,
+  runRealEntertainmentByKind,
+} from './services/realEntertainment'
 import {
   createInitialState,
   exportMemoriesToMarkdown,
@@ -67,10 +74,12 @@ import {
 } from './services/updaterBridge'
 import type {
   AppPersistedState,
+  ArtifactKind,
   ChatImage,
   ChatMessage,
   ExpressionId,
   FeedbackRating,
+  HobbyArtifact,
   MemoryCategory,
   NavTab,
   PersonalitySnapshot,
@@ -97,6 +106,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('chat')
   const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'moments'>('schedule')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [miniGameOpen, setMiniGameOpen] = useState(false)
+  const [runningRealKind, setRunningRealKind] = useState<ArtifactKind | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
   const [isReplanningLife, setIsReplanningLife] = useState(false)
@@ -261,6 +272,30 @@ export default function App() {
           showToast(`🎉 ${h.emoji} ${h.name} 熟練度升級到 Lv.${h.level} 啦！`)
         } else if (res.didRollover) {
           showToast(`📅 ${snap.personality.fishName} 已經排好今天的新行程表囉！`)
+        }
+
+        // Autonomously fetch a real-world artifact for the latest newly completed hobby block!
+        const hobbyBlock = res.newlyCompleted.find((b) => Boolean(b.hobbyId))
+        if (hobbyBlock) {
+          const hobby = res.life.hobbies.find((h) => h.id === hobbyBlock.hobbyId)
+          const kind = mapHobbyToArtifactKind(hobby)
+          void runRealEntertainmentByKind(kind, {
+            settings: snap.settings,
+            personality: snap.personality,
+            vitals: snap.vitals,
+            memories: snap.memories,
+            nicknames: snap.nicknames,
+            fishBestGameScore: res.life.fishBestGameScore,
+          })
+            .then((artifact) => {
+              setState((prev) => ({
+                ...prev,
+                life: recordRealArtifact(prev.life, artifact, new Date()).life,
+              }))
+            })
+            .catch(() => {
+              // silent offline fallback
+            })
         }
       }
     }
@@ -899,6 +934,112 @@ export default function App() {
     }))
   }, [])
 
+  const handleRunRealActivity = useCallback(
+    async (kind: ArtifactKind) => {
+      if (runningRealKind) return
+      setRunningRealKind(kind)
+      try {
+        const snap = stateRef.current
+        const artifact = await runRealEntertainmentByKind(kind, {
+          settings: snap.settings,
+          personality: snap.personality,
+          vitals: snap.vitals,
+          memories: snap.memories,
+          nicknames: snap.nicknames,
+          fishBestGameScore: snap.life.fishBestGameScore,
+        })
+        const res = recordRealArtifact(snap.life, artifact, new Date())
+        const exprByKind: Record<ArtifactKind, ExpressionId> = {
+          anime: '3clever',
+          music: '2mic',
+          wiki: '3clever',
+          art: '1desk',
+          game: '7keyboard',
+        }
+        setState((prev) => ({
+          ...prev,
+          activeExpression: exprByKind[kind],
+          life: res.life,
+        }))
+        if (res.leveledUpHobby) {
+          showToast(
+            `🎉 ${res.leveledUpHobby.emoji} ${res.leveledUpHobby.name} 升到 Lv.${res.leveledUpHobby.level}！已收入收藏櫃`
+          )
+        } else {
+          showToast(`✨ ${artifact.badge ?? '探索完成'}：${artifact.title}（+25 XP）`)
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '真實娛樂連線失敗，請檢查網路')
+      } finally {
+        setRunningRealKind(null)
+      }
+    },
+    [runningRealKind, showToast]
+  )
+
+  const handleFinishMiniGame = useCallback(
+    (result: { score: number; maxCombo: number; riceCaught: number }) => {
+      const snap = stateRef.current
+      const res = recordUserGameResult(snap.life, result, new Date())
+      const bonusRice = Number(Math.min(3, Math.max(0.5, result.riceCaught * 0.1)).toFixed(1))
+      setState((prev) => ({
+        ...prev,
+        activeExpression: result.score > prev.life.fishBestGameScore ? '4OAO' : '7keyboard',
+        vitals: feedTokensAndUpdateVitals(prev.vitals, 0, {
+          manualRiceBowls: bonusRice,
+        }),
+        life: res.life,
+      }))
+      if (res.leveledUpHobby) {
+        showToast(
+          `🏆 ${result.score} 分！🎮 遊戲等級升到 Lv.${res.leveledUpHobby.level}，加餐 ${bonusRice} 碗白飯！`
+        )
+      } else if (res.isNewRecord) {
+        showToast(`🏆 破個人新紀錄 ${result.score} 分！大肥魚加餐 ${bonusRice} 碗白飯 🍚`)
+      } else {
+        showToast(`🎮 獲得 ${result.score} 分（+25 XP，加餐 ${bonusRice} 碗白飯）`)
+      }
+    },
+    [showToast]
+  )
+
+  const handleShareGameResult = useCallback(
+    (result: { score: number; maxCombo: number; riceCaught: number }) => {
+      setMiniGameOpen(false)
+      setActiveTab('chat')
+      void handleSend(
+        `我剛剛玩了「深海接白飯」30 秒小遊戲，拿到 ${result.score} 分、最大連擊 ${result.maxCombo}x、餵了你 ${result.riceCaught} 碗料理！快點評一下我的手速！`,
+        []
+      )
+    },
+    [handleSend]
+  )
+
+  const handleChatAboutArtifact = useCallback(
+    (artifact: HobbyArtifact) => {
+      setActiveTab('chat')
+      const promptMap: Record<ArtifactKind, string> = {
+        anime: `我看你剛去查了真實新番《${artifact.title}》！這部好看嗎？快推坑我一下～`,
+        music: `我剛試聽了你挖到的歌 ${artifact.title}（${artifact.subtitle ?? ''}）！你為什麼喜歡這首？`,
+        wiki: `你在維基百科逛到的「${artifact.title}」也太酷了吧，快用你的話考考我！`,
+        art: `我看到你親手畫的 ${artifact.title} 了！快介紹一下你的創作靈感 🎨`,
+        game: `看到你的遊戲戰績「${artifact.title}」了！要不要再來跟我 PK 一局？`,
+      }
+      void handleSend(promptMap[artifact.kind], [])
+    },
+    [handleSend]
+  )
+
+  const handleDeleteArtifact = useCallback((artifactId: string) => {
+    setState((prev) => ({
+      ...prev,
+      life: {
+        ...prev.life,
+        artifacts: (prev.life.artifacts ?? []).filter((a) => a.id !== artifactId),
+      },
+    }))
+  }, [])
+
   const handleMomentComment = useCallback(
     async (postId: string, text: string) => {
       const snap = stateRef.current
@@ -1242,7 +1383,12 @@ export default function App() {
                 life={state.life}
                 isReplanning={isReplanningLife}
                 isGeneratingMoment={isGeneratingMoment}
+                runningRealKind={runningRealKind}
                 onReplanToday={() => void handleReplanLifeToday()}
+                onRunRealActivity={(kind) => void handleRunRealActivity(kind)}
+                onOpenMiniGame={() => setMiniGameOpen(true)}
+                onChatAboutArtifact={handleChatAboutArtifact}
+                onDeleteArtifact={handleDeleteArtifact}
                 onJoinActivity={handleJoinActivity}
                 onCompleteBlockNow={handleCompleteBlockNow}
                 onShareBlockToMoment={(block) => void handleGenerateMoment(block)}
@@ -1439,6 +1585,16 @@ export default function App() {
           setState(fresh)
           showToast('已重置為初始狀態，重新從零認識你！')
         }}
+      />
+
+      <FishMiniGameModal
+        open={miniGameOpen}
+        fishName={state.personality.fishName}
+        userBestScore={state.life.userBestGameScore}
+        fishBestScore={state.life.fishBestGameScore}
+        onFinishRound={handleFinishMiniGame}
+        onShareResult={handleShareGameResult}
+        onClose={() => setMiniGameOpen(false)}
       />
     </div>
   )
