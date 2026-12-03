@@ -593,6 +593,10 @@ export default function App() {
 
       const historyForModel = [...snap.messages.slice(-20), userMsg]
 
+      if (typeof window !== 'undefined' && window.innerWidth < 900) {
+        setStageMode((m) => (m === 'hero' ? 'compact' : m))
+      }
+
       setState((prev) => ({
         ...prev,
         messages: [...prev.messages, userMsg, assistantPlaceholder],
@@ -1326,8 +1330,37 @@ export default function App() {
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-color-scheme: dark)').matches)
 
+  const handleToggleTheme = () => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        theme: isDark ? 'light' : 'dark',
+      },
+    }))
+  }
+
+  let latestAssistantMessage: {
+    content: string
+    innerOs?: string
+    isStreaming?: boolean
+  } | null = null
+  for (let i = state.messages.length - 1; i >= 0; i--) {
+    const m = state.messages[i]
+    if (m.role === 'assistant') {
+      latestAssistantMessage = {
+        content: m.content,
+        innerOs: m.innerOs,
+        isStreaming: m.isStreaming,
+      }
+      break
+    }
+  }
+
+  const isPetHomeMode = activeTab === 'chat' && stageMode === 'hero'
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${isPetHomeMode ? 'pet-immersive' : ''}`}>
       {toast && (
         <div className="toast-banner" role="status">
           {toast}
@@ -1374,15 +1407,7 @@ export default function App() {
           <button
             type="button"
             className="icon-btn"
-            onClick={() =>
-              setState((prev) => ({
-                ...prev,
-                settings: {
-                  ...prev.settings,
-                  theme: isDark ? 'light' : 'dark',
-                },
-              }))
-            }
+            onClick={handleToggleTheme}
             aria-label="切換深淺主題"
             title="切換深淺主題"
           >
@@ -1463,8 +1488,11 @@ export default function App() {
             hydration={state.hydration}
             waterCheersKey={waterCheersKey}
             bubbleText={stageBubble}
+            latestAssistantMessage={latestAssistantMessage}
             isSpeaking={isStreaming}
             paused={activeTab !== 'chat'}
+            isDark={isDark}
+            isConnected={connected}
             stageMode={stageMode}
             currentActivityLabel={getShortActivityLabel(state.life)}
             onOpenLifeSchedule={() => {
@@ -1473,6 +1501,16 @@ export default function App() {
             }}
             onOpenWeather={() => setWeatherModalOpen(true)}
             onOpenHydration={() => setHydrationModalOpen(true)}
+            onOpenMiniGame={() => setMiniGameOpen(true)}
+            onOpenChatDrawer={() => {
+              if (typeof window !== 'undefined' && window.innerWidth >= 900) {
+                document.querySelector<HTMLTextAreaElement>('.composer-textarea')?.focus()
+              } else {
+                setStageMode('compact')
+              }
+            }}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onToggleTheme={handleToggleTheme}
             onChangeStageMode={setStageMode}
             onClearBubble={() => setStageBubble('')}
             onSelectExpression={(expr: ExpressionId) =>
@@ -1717,10 +1755,16 @@ export default function App() {
           <button
             type="button"
             className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
-            onClick={() => setActiveTab('chat')}
+            onClick={() => {
+              if (activeTab === 'chat' && stageMode !== 'hero') {
+                setStageMode('hero')
+              } else {
+                setActiveTab('chat')
+              }
+            }}
           >
             <Fish size={18} />
-            <span>互動</span>
+            <span>寵物</span>
           </button>
 
           <button

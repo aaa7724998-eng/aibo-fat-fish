@@ -132,10 +132,12 @@ export function ChatView({
         type="button"
         className="drawer-handle-bar"
         onClick={onToggleDrawer}
-        aria-label="切換對話抽屜高度"
+        aria-label="切換對話抽屜與寵物主畫面"
       >
         <span className="drawer-pill" />
-        <span>{stageMode === 'hero' ? '點此展開專心聊天' : '點此回到大隻 Aibo 互動'}</span>
+        <span>
+          {stageMode === 'hero' ? '💬 展開完整聊天室' : '🏠 收起聊天・回到大隻寵物水族箱'}
+        </span>
       </button>
 
       <div ref={scrollRef} className="chat-scroll">

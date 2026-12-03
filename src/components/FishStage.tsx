@@ -1,4 +1,18 @@
-import { ChevronDown, ChevronUp, Sparkles, Utensils } from 'lucide-react'
+import {
+  Brain,
+  ChevronDown,
+  ChevronUp,
+  Droplets,
+  Gamepad2,
+  Heart,
+  MessageCircle,
+  Moon,
+  Settings,
+  Smile,
+  Sparkles,
+  Sun,
+  Utensils,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXPRESSIONS, getExpressionMeta } from '../config/expressions'
 import { getWeightStage } from '../services/fishEngine'
@@ -18,6 +32,12 @@ interface TapParticle {
   dy: number
 }
 
+interface LatestAssistantPreview {
+  content: string
+  innerOs?: string
+  isStreaming?: boolean
+}
+
 interface FishStageProps {
   fishName: string
   live2dEnabled: boolean
@@ -27,13 +47,20 @@ interface FishStageProps {
   hydration?: HydrationState
   waterCheersKey?: number
   bubbleText: string
+  latestAssistantMessage?: LatestAssistantPreview | null
   isSpeaking: boolean
   paused?: boolean
+  isDark?: boolean
+  isConnected?: boolean
   stageMode: StageMode
   currentActivityLabel?: string
   onOpenLifeSchedule?: () => void
   onOpenWeather?: () => void
   onOpenHydration?: () => void
+  onOpenMiniGame?: () => void
+  onOpenChatDrawer?: () => void
+  onOpenSettings?: () => void
+  onToggleTheme?: () => void
   onChangeStageMode: (mode: StageMode) => void
   onClearBubble: () => void
   onSelectExpression: (expr: ExpressionId) => void
@@ -101,13 +128,20 @@ export function FishStage({
   hydration,
   waterCheersKey = 0,
   bubbleText,
+  latestAssistantMessage,
   isSpeaking,
   paused = false,
+  isDark = false,
+  isConnected = false,
   stageMode,
   currentActivityLabel,
   onOpenLifeSchedule,
   onOpenWeather,
   onOpenHydration,
+  onOpenMiniGame,
+  onOpenChatDrawer,
+  onOpenSettings,
+  onToggleTheme,
   onChangeStageMode,
   onClearBubble,
   onSelectExpression,
@@ -133,6 +167,8 @@ export function FishStage({
   const [jellyAnim, setJellyAnim] = useState(false)
   const [ricePopKey, setRicePopKey] = useState(0)
   const [particles, setParticles] = useState<TapParticle[]>([])
+  const [showExprTray, setShowExprTray] = useState(false)
+  const [vnOsOpen, setVnOsOpen] = useState(false)
   const [timeKey] = useState<'day' | 'sunset' | 'night'>(() => getBackdropTimeKey())
 
   const weightStage = getWeightStage(vitals.weightKg)
@@ -252,15 +288,16 @@ export function FishStage({
           pixiApp.renderer.resize(w, h)
 
           const isCompact = h < 230
-          const scaleByH = (h * (isCompact ? 1.72 : 1.18)) / baseH
-          const scaleByW = (w * 0.96) / baseW
+          const isTallHome = h >= 360
+          const scaleByH = (h * (isCompact ? 1.72 : isTallHome ? 1.02 : 1.18)) / baseH
+          const scaleByW = (w * (isTallHome ? 1.28 : 0.96)) / baseW
           const scale = Math.max(0.05, Math.min(scaleByH, scaleByW))
           baseScaleRef.current = scale
 
           const plumpX = computePlumpX(weightKgRef.current)
           modelRef.current.scale.set(scale * plumpX, scale)
           modelRef.current.x = w * 0.5
-          modelRef.current.y = isCompact ? h * 0.74 : h * 0.58
+          modelRef.current.y = isCompact ? h * 0.74 : isTallHome ? h * 0.49 : h * 0.58
         }
 
         fitModel()
@@ -415,6 +452,28 @@ export function FishStage({
     onFeedRice()
   }
 
+  const handlePetAction = () => {
+    void hapticPet()
+    triggerJelly()
+    spawnParticles(['💗', '🌸', '✨', '💗'])
+    gazeTargetRef.current = { x: 0, y: 0.25 }
+    onPet()
+  }
+
+  const isHero = stageMode === 'hero'
+  const fullnessPct = Math.max(0, Math.min(100, Math.round(vitals.fullness)))
+  const moodPct = Math.max(0, Math.min(100, Math.round((vitals.mood + 1) * 50)))
+
+  const vnSpokenText = bubbleText
+    ? bubbleText
+    : latestAssistantMessage?.content?.trim()
+      ? latestAssistantMessage.content.trim()
+      : latestAssistantMessage?.isStreaming
+        ? ''
+        : '唔…盯著本鯨看幹嘛？按下面餵我吃白飯、摸摸頭，或點「聊天」跟我說話啦！'
+
+  const vnInnerOs = !bubbleText ? latestAssistantMessage?.innerOs?.trim() : undefined
+
   return (
     <section
       className={`fish-stage ${stageMode}`}
@@ -423,11 +482,65 @@ export function FishStage({
     >
       <div className="aquarium-fx" aria-hidden="true">
         <div className="aq-glow" />
+        {isHero && <div className="aq-rays" />}
         <span className="aq-bubble b1" />
         <span className="aq-bubble b2" />
         <span className="aq-bubble b3" />
         <span className="aq-bubble b4" />
         <span className="aq-bubble b5" />
+        {isHero && (
+          <svg
+            className="aq-scenery"
+            viewBox="0 0 420 150"
+            preserveAspectRatio="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            {/* Soft sunlit ocean hills / seabed */}
+            <path
+              d="M0 118 Q90 88 188 106 T420 98 L420 150 L0 150 Z"
+              fill="currentColor"
+              fillOpacity="0.16"
+            />
+            <path
+              d="M0 130 Q125 106 245 122 T420 114 L420 150 L0 150 Z"
+              fill="currentColor"
+              fillOpacity="0.24"
+            />
+            {/* Swaying sea kelp left */}
+            <path
+              className="aq-kelp"
+              d="M36 146 C26 122 44 102 32 76 C27 64 38 52 34 40"
+              stroke="#38bdf8"
+              strokeOpacity="0.42"
+              strokeWidth="7"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              className="aq-kelp slow"
+              d="M58 148 C66 126 50 110 60 88"
+              stroke="#2dd4bf"
+              strokeOpacity="0.38"
+              strokeWidth="5.5"
+              strokeLinecap="round"
+              fill="none"
+            />
+            {/* Coral branch right */}
+            <path
+              className="aq-kelp slow"
+              d="M376 146 C384 122 366 102 378 78 M375 110 C364 102 356 96 352 88 M376 96 C388 90 394 84 398 74"
+              stroke="#fb7185"
+              strokeOpacity="0.34"
+              strokeWidth="6"
+              strokeLinecap="round"
+              fill="none"
+            />
+            {/* Cute seabed pebbles & shell */}
+            <ellipse cx="96" cy="136" rx="14" ry="5" fill="#ffffff" fillOpacity="0.24" />
+            <ellipse cx="322" cy="138" rx="18" ry="5.5" fill="#ffffff" fillOpacity="0.2" />
+            <circle cx="116" cy="134" r="3.5" fill="#fef08a" fillOpacity="0.45" />
+          </svg>
+        )}
       </div>
 
       {collapsed ? (
@@ -451,7 +564,7 @@ export function FishStage({
                 <span>·</span>
                 <span>🍚 {vitals.riceBowlsToday.toFixed(1)} 碗</span>
                 <span>·</span>
-                <span>飽 {Math.round(vitals.fullness)}%</span>
+                <span>飽 {fullnessPct}%</span>
               </div>
             </div>
           </div>
@@ -482,7 +595,12 @@ export function FishStage({
             const showSnow = cond === 'snowy'
 
             return (
-              <div ref={stageWrapRef} className={`stage-canvas-wrap ${showRain ? 'wx-rainy' : ''}`}>
+              <div
+                ref={stageWrapRef}
+                className={`stage-canvas-wrap ${showRain ? 'wx-rainy' : ''} ${
+                  isHero ? 'stage-hero' : 'stage-compact'
+                }`}
+              >
                 {/* Real Weather Atmosphere Layer (pointer-events: none) */}
                 {showRain && (
                   <div className="wx-rain-layer" aria-hidden="true">
@@ -519,7 +637,82 @@ export function FishStage({
                   </div>
                 )}
 
-                {bubbleText ? (
+                {/* Top-Left HUD: Full RPG Pet HUD in Hero mode, Compact Rank/Bubble in Compact mode */}
+                {isHero ? (
+                  <div className="stage-left-hud hero-hud">
+                    <div className="pet-rpg-hud">
+                      <div className="pet-hud-header">
+                        <span className="rank-lv-badge">Lv.{weightStage.level}</span>
+                        <span className="pet-hud-name">{fishName}</span>
+                        <span className="pet-hud-weight">{vitals.weightKg.toFixed(1)}kg</span>
+                      </div>
+                      <div className="pet-bars-grid">
+                        <div className="pet-meter" title={`飽食度 ${fullnessPct}%`}>
+                          <span className="pet-meter-icon">🍚</span>
+                          <div className="pet-meter-track">
+                            <div
+                              className="pet-meter-fill fullness"
+                              style={{ width: `${fullnessPct}%` }}
+                            />
+                          </div>
+                          <span className="pet-meter-num">{fullnessPct}</span>
+                        </div>
+                        <div className="pet-meter" title={`心情值 ${moodPct}%`}>
+                          <span className="pet-meter-icon">💗</span>
+                          <div className="pet-meter-track">
+                            <div className="pet-meter-fill mood" style={{ width: `${moodPct}%` }} />
+                          </div>
+                          <span className="pet-meter-num">{moodPct}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="stage-mini-pills-row">
+                      {onOpenWeather && (
+                        <button
+                          type="button"
+                          className="weather-stage-pill"
+                          onClick={onOpenWeather}
+                          title="查看即時天氣與切換透明雨傘／墨鏡"
+                        >
+                          {weather?.current ? (
+                            <>
+                              <span>{weather.current.emoji}</span>
+                              <span>
+                                {weather.current.city} {weather.current.temperatureC}°C
+                              </span>
+                              {activeAccessory === 'umbrella' && <span>☂️</span>}
+                              {activeAccessory === 'sunglasses' && <span>🕶️</span>}
+                            </>
+                          ) : (
+                            <span>🌦️ 天氣</span>
+                          )}
+                        </button>
+                      )}
+
+                      {onOpenHydration && (
+                        <button
+                          type="button"
+                          className="water-stage-pill"
+                          onClick={onOpenHydration}
+                          title="水波紋喝水計數器：喝一口跟大肥魚吐泡泡乾杯！"
+                        >
+                          <span
+                            className="water-pill-fill"
+                            style={{ width: `${getHydrationPercent(hydration)}%` }}
+                            aria-hidden="true"
+                          />
+                          <span className="water-pill-content">
+                            💧{' '}
+                            {hydration
+                              ? `${mlToCups(hydration.todayMl)}/${mlToCups(hydration.goalMl)}杯`
+                              : '喝水'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : bubbleText ? (
                   <div className="stage-bubble" role="status">
                     {bubbleText}
                   </div>
@@ -531,7 +724,10 @@ export function FishStage({
                         <span>{weightStage.label}</span>
                       </div>
                       <div className="rank-bar-track">
-                        <div className="rank-bar-fill" style={{ width: `${weightStage.progressPct}%` }} />
+                        <div
+                          className="rank-bar-fill"
+                          style={{ width: `${weightStage.progressPct}%` }}
+                        />
                       </div>
                     </div>
 
@@ -583,7 +779,11 @@ export function FishStage({
                 )}
 
                 {waterCheersKey > 0 && (
-                  <div key={`cheers_${waterCheersKey}`} className="stage-cheers-bubbles" aria-hidden="true">
+                  <div
+                    key={`cheers_${waterCheersKey}`}
+                    className="stage-cheers-bubbles"
+                    aria-hidden="true"
+                  >
                     <span style={{ left: '22%', animationDelay: '0s' }}>🫧</span>
                     <span style={{ left: '38%', animationDelay: '0.08s' }}>💧</span>
                     <span style={{ left: '52%', animationDelay: '0.14s' }}>🫧</span>
@@ -620,32 +820,98 @@ export function FishStage({
                   </span>
                 ))}
 
-                <div className="stage-top-controls">
-                  <button
-                    type="button"
-                    className="game-chip-btn rice"
-                    onClick={handleFeed}
-                    title="投餵一碗白飯"
-                  >
-                    <Utensils size={12} /> 餵白飯
-                  </button>
-                  <button
-                    type="button"
-                    className="game-chip-btn"
-                    onClick={onToggleLive2d}
-                    title="切換 Live2D / 輕量頭像"
-                  >
-                    <Sparkles size={12} /> {live2dEnabled ? 'Live2D' : '輕量圖'}
-                  </button>
-                  <button
-                    type="button"
-                    className="game-chip-btn"
-                    onClick={() => onChangeStageMode(stageMode === 'hero' ? 'compact' : 'collapsed')}
-                    aria-label="縮放舞台"
-                  >
-                    <ChevronUp size={13} /> {stageMode === 'hero' ? '縮小' : '收合'}
-                  </button>
-                </div>
+                {/* Top-Right Controls: Floating Round Game Icon Rail in Hero, Compact chips in Compact */}
+                {isHero ? (
+                  <div className="pet-icon-rail">
+                    {onOpenSettings && (
+                      <button
+                        type="button"
+                        className="pet-round-btn"
+                        onClick={onOpenSettings}
+                        aria-label="開啟設定"
+                        title="API 與寵物設定"
+                      >
+                        <Settings size={17} />
+                        <span className={`pet-round-dot ${isConnected ? 'connected' : ''}`} />
+                      </button>
+                    )}
+                    {onToggleTheme && (
+                      <button
+                        type="button"
+                        className="pet-round-btn"
+                        onClick={onToggleTheme}
+                        aria-label="切換深淺主題"
+                        title="切換日夜水族箱主題"
+                      >
+                        {isDark ? <Sun size={17} /> : <Moon size={17} />}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`pet-round-btn ${showExprTray ? 'active' : ''}`}
+                      onClick={() => setShowExprTray((v) => !v)}
+                      aria-label="切換大肥魚表情"
+                      title="切換 Live2D 表情"
+                    >
+                      <Smile size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`pet-round-btn ${live2dEnabled ? 'active-soft' : ''}`}
+                      onClick={onToggleLive2d}
+                      aria-label="切換 Live2D / 輕量頭像"
+                      title={live2dEnabled ? '目前：Live2D 動態立繪' : '目前：輕量圓頭像'}
+                    >
+                      <Sparkles size={17} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="stage-top-controls">
+                    <button
+                      type="button"
+                      className="game-chip-btn rice"
+                      onClick={handleFeed}
+                      title="投餵一碗白飯"
+                    >
+                      <Utensils size={12} /> 餵白飯
+                    </button>
+                    <button
+                      type="button"
+                      className="game-chip-btn"
+                      onClick={onToggleLive2d}
+                      title="切換 Live2D / 輕量頭像"
+                    >
+                      <Sparkles size={12} /> {live2dEnabled ? 'Live2D' : '輕量圖'}
+                    </button>
+                    <button
+                      type="button"
+                      className="game-chip-btn"
+                      onClick={() => onChangeStageMode('collapsed')}
+                      aria-label="收合舞台"
+                    >
+                      <ChevronUp size={13} /> 收合
+                    </button>
+                  </div>
+                )}
+
+                {isHero && showExprTray && (
+                  <div className="pet-expr-popover" role="region" aria-label="快速切換表情">
+                    {EXPRESSIONS.map((expr) => (
+                      <button
+                        key={expr.id}
+                        type="button"
+                        className={`expr-pill ${activeExpression === expr.id ? 'active' : ''}`}
+                        onClick={() => {
+                          onSelectExpression(expr.id)
+                          void hapticTap()
+                        }}
+                        title={expr.hint}
+                      >
+                        {expr.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {live2dEnabled && modelStatus !== 'fallback' ? (
                   <div
@@ -687,19 +953,30 @@ export function FishStage({
                           <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.34" />
                         </linearGradient>
                       </defs>
-                      {/* Ferrule tip */}
-                      <path d="M90 12 L90 24" stroke="#e2e8f0" strokeWidth="3.2" strokeLinecap="round" />
-                      {/* Translucent vinyl dome */}
+                      <path
+                        d="M90 12 L90 24"
+                        stroke="#e2e8f0"
+                        strokeWidth="3.2"
+                        strokeLinecap="round"
+                      />
                       <path
                         d="M18 82 C22 36 52 20 90 20 C128 20 158 36 162 82 C142 74 126 75 112 83 C98 74 82 74 68 83 C54 75 38 74 18 82 Z"
                         fill="url(#clearDome)"
                         stroke="#e0f2fe"
                         strokeWidth="2.4"
                       />
-                      {/* Ribs */}
-                      <path d="M90 21 C74 36 68 58 68 82" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.6" />
-                      <path d="M90 21 C106 36 112 58 112 82" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.6" />
-                      {/* Glossy shine highlight */}
+                      <path
+                        d="M90 21 C74 36 68 58 68 82"
+                        stroke="#ffffff"
+                        strokeOpacity="0.65"
+                        strokeWidth="1.6"
+                      />
+                      <path
+                        d="M90 21 C106 36 112 58 112 82"
+                        stroke="#ffffff"
+                        strokeOpacity="0.65"
+                        strokeWidth="1.6"
+                      />
                       <path
                         d="M44 50 C52 36 66 29 79 27"
                         stroke="#ffffff"
@@ -707,12 +984,15 @@ export function FishStage({
                         strokeWidth="3.5"
                         strokeLinecap="round"
                       />
-                      {/* Cute sliding water beads */}
                       <circle cx="48" cy="64" r="2.6" fill="#ffffff" fillOpacity="0.88" />
                       <circle cx="132" cy="58" r="2.3" fill="#ffffff" fillOpacity="0.82" />
                       <circle cx="118" cy="44" r="1.9" fill="#e0f2fe" fillOpacity="0.9" />
-                      {/* Clear shaft + white J-handle */}
-                      <path d="M90 79 L90 124 C90 136 105 136 105 125" stroke="#f8fafc" strokeWidth="3.4" strokeLinecap="round" />
+                      <path
+                        d="M90 79 L90 124 C90 136 105 136 105 125"
+                        stroke="#f8fafc"
+                        strokeWidth="3.4"
+                        strokeLinecap="round"
+                      />
                     </svg>
                   </div>
                 )}
@@ -728,48 +1008,210 @@ export function FishStage({
                           <stop offset="100%" stopColor="#0284c7" />
                         </linearGradient>
                       </defs>
-                      {/* Bridge & frame */}
-                      <path d="M60 22 Q70 16 80 22" stroke="#38bdf8" strokeWidth="4" strokeLinecap="round" />
-                      <rect x="10" y="10" width="52" height="34" rx="14" fill="url(#lensGrad)" stroke="#7dd3fc" strokeWidth="3.2" />
-                      <rect x="78" y="10" width="52" height="34" rx="14" fill="url(#lensGrad)" stroke="#7dd3fc" strokeWidth="3.2" />
-                      {/* Lens glossy glint */}
-                      <path d="M22 36 L38 16" stroke="#ffffff" strokeOpacity="0.68" strokeWidth="4" strokeLinecap="round" />
-                      <path d="M32 36 L44 21" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="2.5" strokeLinecap="round" />
-                      <path d="M90 36 L106 16" stroke="#ffffff" strokeOpacity="0.68" strokeWidth="4" strokeLinecap="round" />
-                      <path d="M100 36 L112 21" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="2.5" strokeLinecap="round" />
-                      {/* Sparkle */}
-                      <path d="M126 6 L128 12 L134 14 L128 16 L126 22 L124 16 L118 14 L124 12 Z" fill="#fef08a" />
+                      <path
+                        d="M60 22 Q70 16 80 22"
+                        stroke="#38bdf8"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+                      <rect
+                        x="10"
+                        y="10"
+                        width="52"
+                        height="34"
+                        rx="14"
+                        fill="url(#lensGrad)"
+                        stroke="#7dd3fc"
+                        strokeWidth="3.2"
+                      />
+                      <rect
+                        x="78"
+                        y="10"
+                        width="52"
+                        height="34"
+                        rx="14"
+                        fill="url(#lensGrad)"
+                        stroke="#7dd3fc"
+                        strokeWidth="3.2"
+                      />
+                      <path
+                        d="M22 36 L38 16"
+                        stroke="#ffffff"
+                        strokeOpacity="0.68"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M32 36 L44 21"
+                        stroke="#ffffff"
+                        strokeOpacity="0.4"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M90 36 L106 16"
+                        stroke="#ffffff"
+                        strokeOpacity="0.68"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M100 36 L112 21"
+                        stroke="#ffffff"
+                        strokeOpacity="0.4"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M126 6 L128 12 L134 14 L128 16 L126 22 L124 16 L118 14 L124 12 Z"
+                        fill="#fef08a"
+                      />
                     </svg>
                   </div>
                 )}
 
-                {stageMode === 'hero' &&
-                  (currentActivityLabel ? (
-                    <button
-                      type="button"
-                      className="stage-hint-pill stage-activity-pill"
-                      onClick={onOpenLifeSchedule}
-                      title="查看大肥魚今日自主行程表"
-                    >
-                      <span className="life-live-dot" />
-                      <span>正在：{currentActivityLabel} ▸</span>
-                    </button>
-                  ) : (
-                    <div className="stage-hint-pill">👆 輕戳互動 · 長按摸頭 💗</div>
-                  ))}
+                {/* Bottom Overlay: Visual Novel Dialogue + Tamagotchi 5-Button Care Dock in Hero Mode */}
+                {isHero ? (
+                  <div className="pet-bottom-overlay">
+                    <div className="pet-live-row">
+                      {currentActivityLabel ? (
+                        <button
+                          type="button"
+                          className="pet-live-pill"
+                          onClick={onOpenLifeSchedule}
+                          title="查看大肥魚今日自主行程表"
+                        >
+                          <span className="life-live-dot" />
+                          <span>正在：{currentActivityLabel} ▸</span>
+                        </button>
+                      ) : (
+                        <div className="pet-live-pill passive">👆 輕戳互動 · 長按摸頭 💗</div>
+                      )}
+                      <span className="pet-rice-pill">
+                        🍚 今日 {vitals.riceBowlsToday.toFixed(1)} 碗
+                      </span>
+                    </div>
 
-                <div className="stage-vitals-strip">
-                  <div className="vitals-badges">
-                    <span className="vital-tag mono">{vitals.weightKg.toFixed(1)} kg</span>
-                    <span className="vital-tag rice mono">
-                      🍚 今日 {vitals.riceBowlsToday.toFixed(1)} 碗
-                    </span>
-                    <span className="vital-tag pink">♥ {vitals.moodLabel.split('・')[0]}</span>
+                    <div className={`pet-vn-card ${bubbleText ? 'is-reaction' : ''}`}>
+                      <div className="pet-vn-head">
+                        <span className="pet-vn-nameplate">
+                          🐋 {fishName}
+                          <small>{weightStage.label}</small>
+                        </span>
+                        <div className="pet-vn-head-actions">
+                          {vnInnerOs && (
+                            <button
+                              type="button"
+                              className={`pet-vn-os-btn ${vnOsOpen ? 'open' : ''}`}
+                              onClick={() => setVnOsOpen((v) => !v)}
+                            >
+                              <Brain size={11} />
+                              {vnOsOpen ? '收起 OS' : '偷看 OS'}
+                            </button>
+                          )}
+                          {onOpenChatDrawer && (
+                            <button
+                              type="button"
+                              className="pet-vn-chat-btn"
+                              onClick={onOpenChatDrawer}
+                            >
+                              完整對話 ▸
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        className="pet-vn-text"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onOpenChatDrawer?.()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            onOpenChatDrawer?.()
+                          }
+                        }}
+                      >
+                        {vnSpokenText ? (
+                          <span>{vnSpokenText}</span>
+                        ) : (
+                          <span className="typing-dots">
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                        )}
+                      </div>
+
+                      {vnInnerOs && vnOsOpen && (
+                        <div className="pet-vn-os-body">💭 內心戲：{vnInnerOs}</div>
+                      )}
+                    </div>
+
+                    <div className="pet-care-dock" role="toolbar" aria-label="寵物照護互動按鈕">
+                      <button type="button" className="care-btn rice" onClick={handleFeed}>
+                        <span className="care-btn-icon">
+                          <Utensils size={18} />
+                        </span>
+                        <span>餵白飯</span>
+                      </button>
+
+                      <button type="button" className="care-btn heart" onClick={handlePetAction}>
+                        <span className="care-btn-icon">
+                          <Heart size={18} />
+                        </span>
+                        <span>摸摸頭</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="care-btn water"
+                        onClick={() => onOpenHydration?.()}
+                      >
+                        <span className="care-btn-icon">
+                          <Droplets size={18} />
+                        </span>
+                        <span>喝水</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="care-btn game"
+                        onClick={() => onOpenMiniGame?.()}
+                      >
+                        <span className="care-btn-icon">
+                          <Gamepad2 size={18} />
+                        </span>
+                        <span>小遊戲</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="care-btn chat"
+                        onClick={() => onOpenChatDrawer?.()}
+                      >
+                        <span className="care-btn-icon">
+                          <MessageCircle size={18} />
+                        </span>
+                        <span>聊天</span>
+                      </button>
+                    </div>
                   </div>
-                  <span className="vital-tag mono" style={{ color: 'var(--whale)' }}>
-                    飽 {Math.round(vitals.fullness)}%
-                  </span>
-                </div>
+                ) : (
+                  <div className="stage-vitals-strip">
+                    <div className="vitals-badges">
+                      <span className="vital-tag mono">{vitals.weightKg.toFixed(1)} kg</span>
+                      <span className="vital-tag rice mono">
+                        🍚 今日 {vitals.riceBowlsToday.toFixed(1)} 碗
+                      </span>
+                      <span className="vital-tag pink">♥ {vitals.moodLabel.split('・')[0]}</span>
+                    </div>
+                    <span className="vital-tag mono" style={{ color: 'var(--whale)' }}>
+                      飽 {fullnessPct}%
+                    </span>
+                  </div>
+                )}
               </div>
             )
           })()}
