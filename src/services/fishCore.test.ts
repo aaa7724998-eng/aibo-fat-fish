@@ -773,5 +773,247 @@ describe('hobby mastery perks & real gameplay bonuses', () => {
   })
 })
 
+import { searchWebLive } from './webSearchTools'
+
+function makeGeminiSseResponse(events: unknown[]): Response {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const evt of events) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(evt)}\n\n`))
+      }
+      controller.close()
+    },
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  })
+}
+
+describe('OS + tool-call continuation & Gemini Google Search Grounding', () => {
+  it('strips multiple [OS] blocks across tool rounds without leaking raw tags into spoken text', () => {
+    const combined =
+      '[OS] 先換個表情再回答 [/OS][OS] 先換個表情再回答 [/OS][OS] 好了來回他！ [/OS]\n哼，這就跟你說北港必吃鴨肉飯！'
+    const parsed = parseInnerOs(combined)
+    expect(parsed.spoken).toBe('哼，這就跟你說北港必吃鴨肉飯！')
+    expect(parsed.spoken).not.toContain('[OS]')
+    expect(parsed.innerOs).toBe('先換個表情再回答\n\n好了來回他！')
+    expect(parsed.hasOpenOs).toBe(false)
+  })
+
+  it('continues to Round 2 when Gemini emits [OS]-only text plus a functionCall', async () => {
+    let callCount = 0
+    const mockFetch = vi.fn(async () => {
+      callCount += 1
+      if (callCount === 1) {
+        return makeGeminiSseResponse([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { text: '[OS] 他問我喜不喜歡白飯，先切表情再回他！ [/OS]' },
+                    { functionCall: { name: 'set_expression', args: { expression: '3clever' } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ])
+      }
+      return makeGeminiSseResponse([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: '哼，本鯨當然最愛熱騰騰的白飯啦！' }],
+              },
+            },
+          ],
+        },
+      ])
+    })
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = mockFetch as unknown as typeof fetch
+    try {
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        activeProvider: 'gemini' as const,
+        providers: {
+          ...DEFAULT_SETTINGS.providers,
+          gemini: { ...DEFAULT_SETTINGS.providers.gemini, apiKey: 'test-key-123' },
+        },
+      }
+      let rawOutput = ''
+      let appliedExpression = ''
+      await streamFishReply({
+        settings,
+        personality: DEFAULT_PERSONALITY,
+        vitals: createInitialVitals(),
+        memories: [],
+        nicknames: [],
+        messages: [{ id: 'u1', role: 'user', content: '你喜歡白飯嗎？', createdAt: Date.now() }],
+        signal: new AbortController().signal,
+        onChunk: (d) => {
+          rawOutput += d
+        },
+        tools: {
+          onExpression: (expr) => {
+            appliedExpression = expr
+          },
+        },
+      })
+
+      expect(callCount).toBe(2)
+      expect(appliedExpression).toBe('3clever')
+      const parsed = parseInnerOs(rawOutput)
+      expect(parsed.innerOs).toContain('先切表情再回他')
+      expect(parsed.spoken).toBe('哼，本鯨當然最愛熱騰騰的白飯啦！')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('still enters Round 2 for search_web even when Round 1 includes brief spoken transition text', async () => {
+    let streamRounds = 0
+    let googleSearchCalled = false
+    const mockFetch = vi.fn(async (url: string) => {
+      if (String(url).includes(':generateContent?')) {
+        googleSearchCalled = true
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: '北港推薦：老受鴨肉飯、阿等土豆油飯、北港圓仔湯。' }] },
+                groundingMetadata: {
+                  groundingChunks: [
+                    { web: { title: '北港美食指南', uri: 'https://example.tw/beigang' } },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+
+      streamRounds += 1
+      if (streamRounds === 1) {
+        return makeGeminiSseResponse([
+          {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { text: '[OS] 幫他搜北港美食！ [/OS]等我一下，我幫你查！' },
+                    { functionCall: { name: 'search_web', args: { query: '北港美食' } } },
+                  ],
+                },
+              },
+            ],
+          },
+        ])
+      }
+      return makeGeminiSseResponse([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: '查到了！北港必吃老受鴨肉飯跟阿等土豆油飯喔！' }],
+              },
+            },
+          ],
+        },
+      ])
+    })
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = mockFetch as unknown as typeof fetch
+    try {
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        activeProvider: 'gemini' as const,
+        providers: {
+          ...DEFAULT_SETTINGS.providers,
+          gemini: { ...DEFAULT_SETTINGS.providers.gemini, apiKey: 'test-key-789' },
+        },
+      }
+      let rawOutput = ''
+      await streamFishReply({
+        settings,
+        personality: DEFAULT_PERSONALITY,
+        vitals: createInitialVitals(),
+        memories: [],
+        nicknames: [],
+        messages: [{ id: 'u2', role: 'user', content: '你查查北港美食', createdAt: Date.now() }],
+        signal: new AbortController().signal,
+        onChunk: (d) => {
+          rawOutput += d
+        },
+      })
+
+      expect(googleSearchCalled).toBe(true)
+      expect(streamRounds).toBe(2)
+      const parsed = parseInnerOs(rawOutput)
+      expect(parsed.spoken).toContain('老受鴨肉飯')
+      expect(parsed.spoken).not.toContain('[OS]')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('uses Gemini native Google Search Grounding in searchWebLive and formats source chunks', async () => {
+    const capturedBodies: Array<Record<string, unknown>> = []
+    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.body) {
+        capturedBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: '北港必吃美食包含老受鴨肉飯、福安鴨肉飯、阿等土豆油飯與北港圓仔湯。',
+                  },
+                ],
+              },
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { title: '雲林北港朝天宮美食攻略', uri: 'https://example.tw/beigang-food' } },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    })
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = mockFetch as unknown as typeof fetch
+    try {
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        providers: {
+          ...DEFAULT_SETTINGS.providers,
+          gemini: { ...DEFAULT_SETTINGS.providers.gemini, apiKey: 'test-key-456' },
+        },
+      }
+      const result = await searchWebLive('北港美食', settings)
+      expect(capturedBodies[0]?.tools).toEqual([{ google_search: {} }])
+      expect(result).toContain('Google 即時搜尋「北港美食」結果')
+      expect(result).toContain('老受鴨肉飯')
+      expect(result).toContain('雲林北港朝天宮美食攻略')
+      expect(result).toContain('https://example.tw/beigang-food')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+})
+
 
 

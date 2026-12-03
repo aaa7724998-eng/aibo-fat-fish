@@ -1,6 +1,11 @@
+import { getActiveModelId, PROVIDERS } from '../config/providers'
+import type { AppSettings } from '../types/fish'
+
 /**
- * CORS-safe live web search & real-time news tools for Aibo chat function calling.
- * Works directly inside Android WebView & browser with zero extra API keys.
+ * Live web search & real-time news tools for Aibo chat function calling.
+ * - Primary (when Gemini API Key is present): Real Google Search Grounding via Gemini API
+ *   so local food, stores, reviews, Taiwan news, and current events work accurately!
+ * - Fallback (free/no-key/non-Gemini): CORS-safe Wikipedia + DuckDuckGo Instant Answer.
  */
 
 export interface WebSearchResultItem {
@@ -21,11 +26,20 @@ function stripHtml(html: string): string {
     .trim()
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 6500): Promise<T | null> {
+function normalizeBaseUrl(raw: string, fallback: string): string {
+  const clean = (raw || fallback).trim().replace(/\/+$/, '')
+  return clean || fallback
+}
+
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  timeoutMs = 6500,
+  init?: RequestInit
+): Promise<T | null> {
   const controller = new AbortController()
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const res = await fetch(url, { signal: controller.signal })
+    const res = await fetch(url, { ...init, signal: controller.signal })
     if (!res.ok) return null
     return (await res.json()) as T
   } catch {
@@ -33,6 +47,87 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 6500): Promise<T
   } finally {
     globalThis.clearTimeout(timer)
   }
+}
+
+/**
+ * Real Google Search via Gemini Native Google Search Grounding (`{ google_search: {} }`).
+ * Finds real local restaurants, reviews, stores, breaking news, and live facts!
+ */
+async function searchViaGeminiGoogleSearch(
+  query: string,
+  settings?: AppSettings
+): Promise<string | null> {
+  const apiKey = settings?.providers.gemini?.apiKey?.trim()
+  if (!apiKey) return null
+
+  const baseUrl = normalizeBaseUrl(
+    settings?.providers.gemini.baseUrl || '',
+    PROVIDERS.gemini.defaultBaseUrl
+  )
+  const configuredModel = settings ? getActiveModelId(settings, 'gemini') : 'gemini-2.5-flash'
+  const candidateModels = Array.from(
+    new Set([configuredModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])
+  ).filter((m) => !m.toLowerCase().includes('gemma'))
+
+  for (const model of candidateModels) {
+    const endpoint = `${baseUrl}/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`
+
+    const json = await fetchJsonWithTimeout<{
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> }
+        groundingMetadata?: {
+          webSearchQueries?: string[]
+          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>
+        }
+      }>
+    }>(endpoint, 11000, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `請使用 Google 搜尋「${query}」，用繁體中文精簡整理最新、具體且實用的重點結果（若是美食／景點請列出實際知名店名與特色；若是新聞／作品請列出最新具體資訊，控制在 280 字以內）。`,
+              },
+            ],
+          },
+        ],
+        tools: [{ google_search: {} }],
+        generationConfig: {
+          temperature: 0.3,
+        },
+      }),
+    })
+
+    const cand = json?.candidates?.[0]
+    const parts = cand?.content?.parts ?? []
+    const answerText = parts
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text!.trim())
+      .filter(Boolean)
+      .join('\n')
+      .trim()
+
+    if (!answerText) continue
+
+    const chunks = cand?.groundingMetadata?.groundingChunks ?? []
+    const sources = chunks
+      .map((c) => c.web)
+      .filter((w): w is { uri?: string; title?: string } => Boolean(w?.title || w?.uri))
+      .slice(0, 4)
+      .map((w) => `- ${w.title || '網頁來源'}${w.uri ? ` (${w.uri})` : ''}`)
+      .join('\n')
+
+    return `Google 即時搜尋「${query}」結果：\n${answerText}${
+      sources ? `\n\n參考來源：\n${sources}` : ''
+    }`
+  }
+
+  return null
 }
 
 async function searchWikipediaAndExtract(query: string): Promise<WebSearchResultItem[]> {
@@ -118,12 +213,16 @@ async function searchDuckDuckGoInstant(query: string): Promise<WebSearchResultIt
 }
 
 /**
- * Live web knowledge search combining Wikipedia (with rich extract) + DuckDuckGo Instant Answer.
- * Returns a clean text summary ready to return as a tool response to the LLM.
+ * Live web search:
+ * 1) Real Google Search Grounding via Gemini API when a Gemini key is configured.
+ * 2) Graceful fallback to Wikipedia (with rich extract) + DuckDuckGo Instant Answer.
  */
-export async function searchWebLive(query: string): Promise<string> {
+export async function searchWebLive(query: string, settings?: AppSettings): Promise<string> {
   const clean = query.trim()
   if (!clean) return '搜尋關鍵字為空，請提供具體想查的主題。'
+
+  const googleResult = await searchViaGeminiGoogleSearch(clean, settings)
+  if (googleResult) return googleResult
 
   const [wikiHits, ddgHits] = await Promise.all([
     searchWikipediaAndExtract(clean),

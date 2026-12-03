@@ -13,40 +13,44 @@ const CLOSE_TAG_RE = /\[\/OS\]|<\/os>|【\/內心戲】|【\/内心戏】/i
  */
 export function parseInnerOs(raw: string, nativeReasoning = ''): ParsedReply {
   const nativeClean = nativeReasoning.trim()
-  const text = raw || ''
-  const openMatch = OPEN_TAG_RE.exec(text)
+  const osParts: string[] = nativeClean ? [nativeClean] : []
+  const spokenParts: string[] = []
+  let remaining = raw || ''
+  let hasOpenOs = false
 
-  if (!openMatch) {
-    return {
-      innerOs: nativeClean,
-      spoken: text.trim(),
-      hasOpenOs: false,
+  while (remaining.length > 0) {
+    const openMatch = OPEN_TAG_RE.exec(remaining)
+    if (!openMatch) {
+      const tail = remaining.trim()
+      if (tail) spokenParts.push(tail)
+      break
     }
-  }
 
-  const before = text.slice(0, openMatch.index).trim()
-  const afterOpen = text.slice(openMatch.index + openMatch[0].length)
-  const closeMatch = CLOSE_TAG_RE.exec(afterOpen)
+    const before = remaining.slice(0, openMatch.index).trim()
+    if (before) spokenParts.push(before)
 
-  if (!closeMatch) {
-    // Still streaming inside [OS]...
-    const partialOs = afterOpen.replace(/\[\/?O?S?$/i, '').trim()
-    const combinedOs = [nativeClean, partialOs].filter(Boolean).join('\n\n')
-    return {
-      innerOs: combinedOs,
-      spoken: before,
-      hasOpenOs: true,
+    const afterOpen = remaining.slice(openMatch.index + openMatch[0].length)
+    const closeMatch = CLOSE_TAG_RE.exec(afterOpen)
+
+    if (!closeMatch) {
+      const partialOs = afterOpen.replace(/\[\/?O?S?$/i, '').trim()
+      if (partialOs && !osParts.includes(partialOs)) {
+        osParts.push(partialOs)
+      }
+      hasOpenOs = true
+      break
     }
-  }
 
-  const osBody = afterOpen.slice(0, closeMatch.index).trim()
-  const afterClose = afterOpen.slice(closeMatch.index + closeMatch[0].length).trim()
-  const spoken = [before, afterClose].filter(Boolean).join('\n\n').trim()
-  const combinedOs = [nativeClean, osBody].filter(Boolean).join('\n\n')
+    const osBody = afterOpen.slice(0, closeMatch.index).trim()
+    if (osBody && !osParts.includes(osBody)) {
+      osParts.push(osBody)
+    }
+    remaining = afterOpen.slice(closeMatch.index + closeMatch[0].length)
+  }
 
   return {
-    innerOs: combinedOs,
-    spoken,
-    hasOpenOs: false,
+    innerOs: osParts.join('\n\n').trim(),
+    spoken: spokenParts.join('\n\n').trim(),
+    hasOpenOs,
   }
 }

@@ -16,6 +16,7 @@ import type {
   WeatherState,
   WishCategory,
 } from '../types/fish'
+import { parseInnerOs } from '../utils/innerOs'
 import { buildFishSystemPrompt } from './promptBuilder'
 import { fetchLiveWorldNewsForChat, searchWebLive } from './webSearchTools'
 
@@ -90,13 +91,13 @@ const FISH_TOOLS: ToolSpec[] = [
   },
   {
     name: 'search_web',
-    description: '即時上網搜尋維基百科與公開知識，查詢特定人物、作品、科技名詞、歷史或冷知識。',
+    description: '即時用 Google 上網搜尋最新資訊，包含台灣在地美食店家、景點評價、最新新聞、動漫作品、科技與生活攻略。',
     parameters: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
-          description: '精簡明確的搜尋關鍵字，例如「葬送的芙莉蓮」「量子運算」「北港朝天宮」',
+          description: '精簡明確的搜尋關鍵字，例如「北港美食推薦」「葬送的芙莉蓮 第二季」「今日台灣天氣」',
         },
       },
       required: ['query'],
@@ -181,10 +182,15 @@ const VALID_WISH_CATS: WishCategory[] = [
   'companion',
 ]
 
+// Tools whose return values must be fed back to the model in a follow-up round
+// even if Round 1 already emitted a brief spoken transition line.
+const RETRIEVAL_TOOLS = new Set(['search_web', 'fetch_live_news'])
+
 async function executeTool(
   name: string,
   args: Record<string, unknown>,
-  callbacks?: FishToolCallbacks
+  callbacks?: FishToolCallbacks,
+  settings?: AppSettings
 ): Promise<string> {
   if (name === 'remember_about_user') {
     const content = typeof args.content === 'string' ? args.content.trim() : ''
@@ -203,7 +209,7 @@ async function executeTool(
     const query = typeof args.query === 'string' ? args.query.trim() : ''
     if (!query) return '請提供搜尋關鍵字'
     callbacks?.onWebSearch?.(`上網查詢「${query}」`)
-    return searchWebLive(query)
+    return searchWebLive(query, settings)
   }
 
   if (name === 'fetch_live_news') {
@@ -409,7 +415,7 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
       args: Record<string, unknown>
     }> = []
     const rawModelParts: Array<Record<string, unknown>> = []
-    let emittedText = false
+    let roundText = ''
     let roundUsage: TokenUsage | null = null
 
     await readSseStream(res, signal, (raw) => {
@@ -440,7 +446,22 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
           }
 
           if (typeof part.text === 'string' && part.text.length > 0) {
-            emittedText = true
+            roundText += part.text
+            const hasSig = Boolean(part.thoughtSignature || part.thought_signature)
+            const prev = rawModelParts[rawModelParts.length - 1]
+            if (
+              !hasSig &&
+              prev &&
+              typeof prev.text === 'string' &&
+              !prev.thought &&
+              !prev.thoughtSignature &&
+              !prev.thought_signature &&
+              !prev.functionCall
+            ) {
+              prev.text = `${prev.text}${part.text}`
+            } else {
+              rawModelParts.push(part)
+            }
             onChunk(part.text)
             continue
           }
@@ -469,17 +490,25 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
       onUsage?.(roundUsage)
     }
 
-    if (pendingCalls.length === 0 || emittedText) {
-      await Promise.all(pendingCalls.map((call) => executeTool(call.name, call.args, tools)))
+    const hasSpokenReply = parseInnerOs(roundText).spoken.trim().length > 0
+    const needsToolResponse = pendingCalls.some((c) => RETRIEVAL_TOOLS.has(c.name))
+    if (pendingCalls.length === 0 || (hasSpokenReply && !needsToolResponse)) {
+      await Promise.all(
+        pendingCalls.map((call) => executeTool(call.name, call.args, tools, settings))
+      )
       return
     }
 
     const toolResults = await Promise.all(
       pendingCalls.map(async (c) => ({
         call: c,
-        result: await executeTool(c.name, c.args, tools),
+        result: await executeTool(c.name, c.args, tools, settings),
       }))
     )
+
+    if (hasSpokenReply) {
+      onChunk('\n\n')
+    }
 
     contents.push({
       role: 'model',
@@ -580,7 +609,6 @@ async function streamOpenAiCompatible(
     }
 
     const toolAcc = new Map<number, { id: string; name: string; args: string }>()
-    let emittedText = false
     let assistantText = ''
     let roundUsage: TokenUsage | null = null
 
@@ -602,7 +630,6 @@ async function streamOpenAiCompatible(
           onReasoning?.(delta.reasoning_content)
         }
         if (typeof delta.content === 'string' && delta.content.length > 0) {
-          emittedText = true
           assistantText += delta.content
           onChunk(delta.content)
         }
@@ -634,16 +661,22 @@ async function streamOpenAiCompatible(
       }))
       .filter((tc) => tc.name.length > 0)
 
-    if (pendingCalls.length === 0 || emittedText) {
+    const hasSpokenReply = parseInnerOs(assistantText).spoken.trim().length > 0
+    const needsToolResponse = pendingCalls.some((c) => RETRIEVAL_TOOLS.has(c.name))
+    if (pendingCalls.length === 0 || (hasSpokenReply && !needsToolResponse)) {
       for (const tc of pendingCalls) {
         try {
           const parsed = JSON.parse(tc.args) as Record<string, unknown>
-          await executeTool(tc.name, parsed, tools)
+          await executeTool(tc.name, parsed, tools, settings)
         } catch {
           // ignore malformed args
         }
       }
       return
+    }
+
+    if (hasSpokenReply) {
+      onChunk('\n\n')
     }
 
     loopMessages.push({
@@ -660,7 +693,7 @@ async function streamOpenAiCompatible(
       let result = '工具參數解析失敗'
       try {
         const parsed = JSON.parse(tc.args) as Record<string, unknown>
-        result = await executeTool(tc.name, parsed, tools)
+        result = await executeTool(tc.name, parsed, tools, settings)
       } catch {
         // fallback error result
       }
@@ -737,7 +770,6 @@ async function streamClaude(options: StreamFishOptions, systemPrompt: string): P
     }
 
     const toolBlocks = new Map<number, { id: string; name: string; inputJson: string }>()
-    let emittedText = false
     let assistantText = ''
     let inputTokens = 0
     let outputTokens = 0
@@ -765,7 +797,6 @@ async function streamClaude(options: StreamFishOptions, systemPrompt: string): P
           if (json?.delta?.type === 'thinking_delta' && typeof json?.delta?.thinking === 'string') {
             onReasoning?.(json.delta.thinking)
           } else if (typeof json?.delta?.text === 'string' && json.delta.text.length > 0) {
-            emittedText = true
             assistantText += json.delta.text
             onChunk(json.delta.text)
           } else if (
@@ -805,17 +836,25 @@ async function streamClaude(options: StreamFishOptions, systemPrompt: string): P
       })
       .filter((tb) => tb.name.length > 0)
 
-    if (pendingTools.length === 0 || emittedText) {
-      await Promise.all(pendingTools.map((tb) => executeTool(tb.name, tb.input, tools)))
+    const hasSpokenReply = parseInnerOs(assistantText).spoken.trim().length > 0
+    const needsToolResponse = pendingTools.some((tb) => RETRIEVAL_TOOLS.has(tb.name))
+    if (pendingTools.length === 0 || (hasSpokenReply && !needsToolResponse)) {
+      await Promise.all(
+        pendingTools.map((tb) => executeTool(tb.name, tb.input, tools, settings))
+      )
       return
     }
 
     const claudeToolResults = await Promise.all(
       pendingTools.map(async (tb) => ({
         id: tb.id,
-        content: await executeTool(tb.name, tb.input, tools),
+        content: await executeTool(tb.name, tb.input, tools, settings),
       }))
     )
+
+    if (hasSpokenReply) {
+      onChunk('\n\n')
+    }
 
     const assistantBlocks: Array<Record<string, unknown>> = []
     if (assistantText) {
