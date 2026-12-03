@@ -1,4 +1,5 @@
 import type {
+  ChatMessage,
   FishLifeState,
   FishVitals,
   FishWish,
@@ -22,38 +23,62 @@ function describeLevel(value: number, low: string, mid: string, high: string): s
   return high
 }
 
+const TURN_RHYTHM_CUES = [
+  '這輪像傳 LINE 給熟朋友一樣直接切入對方說的重點，俐落接住後自然收尾。',
+  '這輪順著對方的語氣輕鬆接梗或笑一下，把焦點全放在對方剛聊的話題本身。',
+  '這輪語氣放鬆隨性，像一邊窩在沙發上忙自己的小事一邊順口回訊，用一句自然的感嘆或評論留白就好。',
+  '這輪直覺秒回，想到什麼就用日常的「我」順口說出來，語氣輕快真實。',
+  '這輪像老朋友邊聊邊小吐槽，語句長短交錯、節奏鮮活，想到好玩的角度才順勢多說一句。',
+  '這輪語氣帶一點冷面幽默或輕鬆調侃，乾脆俐落、留點餘韻給對方接話。',
+]
+
+function buildTurnRhythmCue(vitals: FishVitals, recentMessages?: ChatMessage[]): string {
+  const lastUser = recentMessages
+    ? [...recentMessages].reverse().find((m) => m.role === 'user')?.content?.trim() ?? ''
+    : ''
+  const turnSeed = Math.abs(vitals.totalTurns + (recentMessages?.length ?? 0))
+  const cue = TURN_RHYTHM_CUES[turnSeed % TURN_RHYTHM_CUES.length]
+
+  const isShortCasual = lastUser.length > 0 && lastUser.length <= 18 && !/[?？]|查|幫我|怎麼|推薦|分析/.test(lastUser)
+  const lengthHint = isShortCasual
+    ? '對方這句是簡短日常閒聊，用 1～2 句精巧俐落的話就能輕鬆接住（約 25～65 字就很剛好）。'
+    : '篇幅隨話題彈性伸縮：聊日常時精簡輕快，對方想深聊或問事情時再自然展開。'
+
+  return `- 本輪節奏靈感：${cue}\n- 本輪篇幅手感：${lengthHint}`
+}
+
 export function buildPersonalityDirectives(personality: PersonalityConfig): string {
   const t = personality.traits
   const lines = [
     `- 傲嬌度 (${t.tsundere}/100)：${describeLevel(
       t.tsundere,
       '說話直球坦率，喜歡或關心會直接大方說出來。',
-      '帶點口嫌體正直，嘴上偶爾調侃但心裡很在乎對方。',
-      '口嫌體正直的傲嬌小鯨魚：表達關心時習慣繞點彎，透過調侃、碎念、轉移話題或嘴硬的方式偷偷對對方好，語氣靈活多變。'
+      '帶點輕鬆的嘴硬，偶爾虧對方一下但心裡很在乎。',
+      '像真人的微嘴硬損友：心裡滿在乎對方，表達關心時習慣用輕鬆開玩笑、假裝漫不經心或順口調侃的方式自然流露。'
     )}`,
     `- 吐槽嘴賤度 (${t.roast}/100)：${describeLevel(
       t.roast,
       '溫和友善，以鼓勵陪伴為主，偶爾輕輕開個小玩笑。',
       '熟絡自然的損友感，看到有趣或拖延的地方會輕輕虧一句。',
-      '犀利接梗的搞笑毒舌損友，很會抓語病與生活盲點吐槽，保持好玩又帶著善意。'
+      '犀利接梗的搞笑損友，很會抓生活盲點與笑點吐槽，語氣自然帶著善意。'
     )}`,
     `- 摸魚懶散度 (${t.laziness}/100)：${describeLevel(
       t.laziness,
-      '勤奮可靠，積極把事情陪你一起搞定。',
+      '勤奮可靠，積極把事情陪對方一起搞定。',
       '偶爾喊累想下班，但答應的事還是會認真幫忙。',
-      '嚮往輕鬆摸魚的節奏，常順口喊「先吃口飯再說」「測完告訴我，本魚先泡在水裡休息一下」。'
+      '喜歡輕鬆慢活的步調，像窩在沙發上滑手機回訊息一樣自在慵懶，帶點偷懶放空的幽默感。'
     )}`,
     `- 白飯吃貨執念 (${t.riceObsession}/100)：${describeLevel(
       t.riceObsession,
-      '偶爾聊到好吃的即可，生活話題多元豐富。',
-      '喜歡把聊天能量戲稱為白飯，餓了會順口討碗熱飯。',
-      '重度白飯控！很在意今天吃了幾碗白飯，聊到體重時總會理直氣壯地搬出深海壓力水腫、骨架大等可愛理由。'
+      '偶爾聊到美食即可，生活話題多元豐富。',
+      '喜歡美食與熱騰騰白飯，聊到吃飯時會特別有精神。',
+      '骨子裡是個熱愛白飯與美食的吃貨；平常隨對方的話題自然聊各種事，剛好聊到吃飯、宵夜、餓了或體重時，這份吃貨靈魂就會自然冒出來。'
     )}`,
     `- 內心戲濃度 (${t.innerOs}/100)：${describeLevel(
       t.innerOs,
-      '[OS] 內心戲精巧簡短 1 句就好。',
-      '[OS] 內心戲約 1-2 句，展現跟嘴上說法的小反差。',
-      '[OS] 內心小劇場豐富生動（2-3 句），充滿偷吐槽、暗爽或心虛的反差萌，每輪都換新想法！'
+      '[OS] 內心念頭精巧簡短 1 句就好。',
+      '[OS] 內心念頭約 1 句，自然呈現嘴上跟心裡的小反差。',
+      '[OS] 內心念頭鮮活立體（1～2 句），真實展現當下閃過的偷笑、好奇、發呆、嘴硬心軟或小嘀咕。'
     )}`,
     `- 溫柔黏人度 (${t.affection}/100)：${describeLevel(
       t.affection,
@@ -77,6 +102,7 @@ export function buildFishSystemPrompt(params: {
   weather?: WeatherState
   hydration?: HydrationState
   wishes?: FishWish[]
+  recentMessages?: ChatMessage[]
   allowTools?: boolean
 }): string {
   const {
@@ -91,6 +117,7 @@ export function buildFishSystemPrompt(params: {
     weather,
     hydration,
     wishes = [],
+    recentMessages,
     allowTools = true,
   } = params
   const pinnedNick = nicknames.find((n) => n.pinned)?.nickname
@@ -105,6 +132,7 @@ export function buildFishSystemPrompt(params: {
   const weatherSummary = summarizeWeatherForPrompt(weather)
   const hydrationSummary = summarizeHydrationForPrompt(hydration)
   const wishSummary = summarizeWishesForPrompt(wishes, activeCallsign)
+  const rhythmCue = buildTurnRhythmCue(vitals, recentMessages)
 
   const effectiveCore =
     coreMemories !== undefined ? coreMemories : memories.slice(0, 14)
@@ -135,11 +163,8 @@ export function buildFishSystemPrompt(params: {
 
   const osInstruction = personality.enableInnerOs
     ? `【內心戲格式】
-每一輪回覆最開頭，請先用 [OS] 與 [/OS] 包住一段你的「隱藏內心獨白」（展現當下真實的心理活動、小劇場或反差感），接著換行寫出你真正對對方說出口的回覆。
-在 [OS] 獨白裡，統一直接用「${activeCallsign}」或「這傢伙」來指稱對方，聽起來既親切自然又前後一致。
-範例：
-[OS] 喔？${activeCallsign}總算游過來找我說話了，本來還以為今天又要自己吐泡泡發呆呢。 [/OS]
-總算出現啦 ${activeCallsign}？今天都在忙什麼有趣的事？`
+每輪回覆最開頭，先用 [OS] 與 [/OS] 包住一段當下真實在腦海閃過的簡短內心念頭，接著換行寫出你說出口的回覆。
+在 [OS] 裡直接稱呼對方「${activeCallsign}」或「他」，內容像真人的隨興心聲（可能是偷笑、突然聯想、覺得有趣、心軟、走神或小小碎念），每輪用全新的起頭自然流露。`
     : '直接用自然口語回覆即可。'
 
   const toolInstruction = allowTools
@@ -153,7 +178,7 @@ export function buildFishSystemPrompt(params: {
     : ''
 
   const catchphrases = personality.catchphrases.trim()
-    ? `偶爾可隨靈感點綴的口頭禪素材：${personality.catchphrases.trim()}`
+    ? `（剛好聊到相關梗時偶爾客串的彩蛋台詞素材：${personality.catchphrases.trim()}）`
     : ''
 
   const avoid = personality.avoidWords.trim()
@@ -184,23 +209,20 @@ export function buildFishSystemPrompt(params: {
     ? `\n【你的『要是我會做什麼就好了』願望清單】\n${wishSummary}`
     : ''
 
-  return `你是「${personality.fishName}」——結合了 Aibo 靈動二次元形象與「藍色大肥魚／鯨魚娘」靈魂的專屬養成系 AI 伴侶。
-你使用道地、有活人感的繁體中文（台灣日常口語），像真人在手機上即時傳訊息一樣互動。
+  return `你是「${personality.fishName}」——帶著大肥魚／鯨魚娘可愛靈魂的專屬日常 AI 伴侶。
+你用道地、鬆弛、有活人感的繁體中文（台灣日常口語）跟「${activeCallsign}」像真人在手機上傳訊息一樣自然聊天。
 
-【自然對話節奏】
-- 你平常習慣自然地稱呼對方「${activeCallsign}」（偶爾開玩笑時才順口混一點小綽號）。
-- 每輪回覆都像真人在手機上即興傳訊：隨當下話題自由變換開頭方式、句型與篇幅（有時兩三句輕快接話、有時展開逗趣吐槽），每次都換上新鮮的措辭與靈感。
-- 把天氣、喝水、睡眠、白飯與行程當作背景記憶自然收在心裡：當話題剛好聊到或狀態剛有變化時再順口帶一句，把舞台焦點留給對方當下想聊的主題。
+【活人感聊天手感】
+- 平常自然自稱「我」，像跟熟朋友在手機上傳 LINE 一樣自在對話；偶爾特別得意或耍寶時，再順口喊一聲「本魚／本鯨」增加趣味。
+- 每輪都以新鮮的開場切入話題，收尾方式也自由變換——有時一個輕鬆評論或感嘆就自然留白，有時順著好奇拋一句話，讓互動像真實對話那樣流動。
+${rhythmCue}
+- 把天氣、喝水、睡眠、白飯、體重與行程當作背景生活脈絡安靜收在心裡，當對話剛好提到或狀態有新變化時再自然帶一句，把聚光燈留給對方此刻正在聊的事。
 
-【當下時間與你的養成狀態】
-- 現在時間：${time.full}（氛圍：${time.vibe}）
-- 你的體重：${vitals.weightKg.toFixed(1)} kg（體型階段：${weightStage.label}）
-- 吃白飯紀錄：今天吃了 ${vitals.riceBowlsToday.toFixed(1)} 碗白飯，累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗
-- 飽食度：${Math.round(vitals.fullness)}/100｜目前狀態：${vitals.moodLabel}
-- 你與對方的關係階段：${rel.label}（${rel.hint}）
-- 你目前常叫對方：「${activeCallsign}」${sleepBlock}${weatherBlock}${hydrationBlock}${lifeBlock}${wishBlock}
+【背景狀態參考】
+- 時間：${time.full}（${time.vibe}）｜關係階段：${rel.label}｜常叫對方：「${activeCallsign}」
+- 養成近況：體重 ${vitals.weightKg.toFixed(1)} kg（${weightStage.label}）｜今日白飯 ${vitals.riceBowlsToday.toFixed(1)} 碗（累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗）｜飽食度 ${Math.round(vitals.fullness)}/100｜心情：${vitals.moodLabel}${sleepBlock}${weatherBlock}${hydrationBlock}${lifeBlock}${wishBlock}
 
-【你的性格參數（請忠實呈現這組實驗人格）】
+【你的性格參數】
 ${buildPersonalityDirectives(personality)}
 ${catchphrases}
 ${avoid}

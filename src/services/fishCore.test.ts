@@ -577,16 +577,33 @@ describe('naturalness & telemetry fixes', () => {
     expect(fed.weightKg).toBeLessThan(39)
   })
 
-  it('uses custom userCallsign consistently in system prompt [OS] guidance and life schedule', () => {
+  it('uses custom userCallsign consistently and rotates natural rhythm without fixed [OS] opener templates', () => {
     const crisPersonality = { ...DEFAULT_PERSONALITY, userCallsign: 'Cris' }
-    const prompt = buildFishSystemPrompt({
+    const promptShort = buildFishSystemPrompt({
       personality: crisPersonality,
       vitals: createInitialVitals(),
       memories: [],
       nicknames: [],
+      recentMessages: [
+        { id: 'u1', role: 'user', content: 'Bug果然永遠修不完 哈哈', createdAt: Date.now() },
+      ],
     })
-    expect(prompt).toContain('統一直接用「Cris」或「這傢伙」')
-    expect(prompt).toContain('[OS] 喔？Cris總算游過來找我說話了')
+    expect(promptShort).toContain('在 [OS] 裡直接稱呼對方「Cris」或「他」')
+    expect(promptShort).not.toContain('這傢伙')
+    expect(promptShort).not.toContain('總算游過來找我說話了')
+    expect(promptShort).toContain('1～2 句精巧俐落的話')
+
+    const promptNextTurn = buildFishSystemPrompt({
+      personality: crisPersonality,
+      vitals: { ...createInitialVitals(), totalTurns: 1 },
+      memories: [],
+      nicknames: [],
+      recentMessages: [
+        { id: 'u1', role: 'user', content: 'Bug果然永遠修不完 哈哈', createdAt: Date.now() },
+      ],
+    })
+    // Dynamic rhythm cue rotates across turns to prevent template repetition
+    expect(promptNextTurn).not.toBe(promptShort)
 
     const schedule = buildProceduralDailySchedule('2026-12-03', crisPersonality, [])
     const combined = schedule.blocks

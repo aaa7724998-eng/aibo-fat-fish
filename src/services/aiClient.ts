@@ -963,6 +963,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       weather: options.weather,
       hydration: options.hydration,
       wishes: options.wishes,
+      recentMessages: options.messages,
       allowTools: !options.disableTools,
     })
 
