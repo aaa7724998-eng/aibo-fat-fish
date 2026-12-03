@@ -184,7 +184,7 @@ class FishBackgroundWorker(
                         put("maxOutputTokens", 140)
                     })
                 }
-                val respText = httpPostJson(endpoint, payload.toString(), null) ?: return null
+                val respText = httpPostJson(endpoint, payload.toString()) ?: return null
                 val json = JSONObject(respText)
                 val parts = json.optJSONArray("candidates")
                     ?.optJSONObject(0)
@@ -208,7 +208,8 @@ class FishBackgroundWorker(
                     }))
                     put("max_tokens", 140)
                 }
-                val respText = httpPostJson(endpoint, payload.toString(), "Bearer $apiKey") ?: return null
+                val respText = httpPostJson(endpoint, payload.toString(), mapOf("Authorization" to "Bearer $apiKey"))
+                    ?: return null
                 val json = JSONObject(respText)
                 val content = json.optJSONArray("choices")
                     ?.optJSONObject(0)
@@ -216,6 +217,35 @@ class FishBackgroundWorker(
                     ?.optString("content", "")
                     ?.trim() ?: return null
                 cleanNotificationText(content)
+            } else if (provider == "claude") {
+                val cleanBase = baseUrl.trimEnd('/')
+                val endpoint = "$cleanBase/v1/messages"
+                val payload = JSONObject().apply {
+                    put("model", model)
+                    put("max_tokens", 140)
+                    put("messages", JSONArray().put(JSONObject().apply {
+                        put("role", "user")
+                        put("content", prompt)
+                    }))
+                }
+                val respText = httpPostJson(
+                    endpoint,
+                    payload.toString(),
+                    mapOf(
+                        "x-api-key" to apiKey,
+                        "anthropic-version" to "2023-06-01",
+                    )
+                ) ?: return null
+                val json = JSONObject(respText)
+                val blocks = json.optJSONArray("content") ?: return null
+                for (i in 0 until blocks.length()) {
+                    val b = blocks.optJSONObject(i) ?: continue
+                    if (b.optString("type") == "text") {
+                        val t = b.optString("text", "").trim()
+                        if (t.isNotEmpty()) return cleanNotificationText(t)
+                    }
+                }
+                null
             } else {
                 null
             }
@@ -233,15 +263,19 @@ class FishBackgroundWorker(
             .take(90)
     }
 
-    private fun httpPostJson(urlStr: String, body: String, authHeader: String?): String? {
+    private fun httpPostJson(
+        urlStr: String,
+        body: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): String? {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15000
             readTimeout = 20000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            if (!authHeader.isNullOrBlank()) {
-                setRequestProperty("Authorization", authHeader)
+            for ((k, v) in extraHeaders) {
+                if (v.isNotBlank()) setRequestProperty(k, v)
             }
         }
         return try {

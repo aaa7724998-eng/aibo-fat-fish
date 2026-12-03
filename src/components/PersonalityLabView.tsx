@@ -10,6 +10,7 @@ import { TraitRadarChart } from './TraitRadarChart'
 interface PersonalityLabViewProps {
   personality: PersonalityConfig
   snapshots: PersonalitySnapshot[]
+  activeSnapshotId?: string
   onChangePersonality: (next: PersonalityConfig) => void
   onSaveSnapshot: (name: string, note: string) => void
   onRestoreSnapshot: (snapshot: PersonalitySnapshot) => void
@@ -26,6 +27,7 @@ const AUDITION_TESTS = [
 export function PersonalityLabView({
   personality,
   snapshots,
+  activeSnapshotId,
   onChangePersonality,
   onSaveSnapshot,
   onRestoreSnapshot,
@@ -364,46 +366,97 @@ export function PersonalityLabView({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {snapshots.map((snap) => (
-              <div key={snap.id} className="memory-item">
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{snap.name}</div>
-                  {snap.note && (
-                    <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>{snap.note}</div>
-                  )}
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: 'var(--ink-muted)',
-                      fontFamily: 'var(--font-mono)',
-                      marginTop: 3,
-                    }}
-                  >
-                    傲嬌{snap.config.traits.tsundere} · 嘴賤{snap.config.traits.roast} · 白飯
-                    {snap.config.traits.riceObsession} · {formatRelativeTime(snap.createdAt)}
+            {snapshots.map((snap) => {
+              const isActive = snap.id === activeSnapshotId
+              const totalVotes = snap.goodCount + snap.badCount
+              return (
+                <div
+                  key={snap.id}
+                  className="memory-item"
+                  style={
+                    isActive
+                      ? {
+                          borderColor: 'var(--whale-border)',
+                          background: 'var(--whale-soft)',
+                        }
+                      : undefined
+                  }
+                >
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: 13.5 }}>{snap.name}</span>
+                      {isActive && (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '1px 7px',
+                            borderRadius: 999,
+                            background: 'var(--whale)',
+                            color: '#fff',
+                          }}
+                        >
+                          目前使用中
+                        </span>
+                      )}
+                      {totalVotes > 0 && (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontFamily: 'var(--font-mono)',
+                            color: 'var(--ink-secondary)',
+                          }}
+                        >
+                          👍 {snap.goodCount} · 👎 {snap.badCount}
+                        </span>
+                      )}
+                    </div>
+                    {snap.note && (
+                      <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                        {snap.note}
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--ink-muted)',
+                        fontFamily: 'var(--font-mono)',
+                        marginTop: 3,
+                      }}
+                    >
+                      傲嬌{snap.config.traits.tsundere} · 嘴賤{snap.config.traits.roast} · 白飯
+                      {snap.config.traits.riceObsession} · {formatRelativeTime(snap.createdAt)}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => onRestoreSnapshot(snap)}
+                      title="套用這個快照"
+                    >
+                      <RotateCcw size={12} /> 載入
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      onClick={() => onDeleteSnapshot(snap.id)}
+                      aria-label="刪除快照"
+                    >
+                      <Trash2 size={12} />
+                    </button>
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="btn sm"
-                    onClick={() => onRestoreSnapshot(snap)}
-                    title="套用這個快照"
-                  >
-                    <RotateCcw size={12} /> 載入
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 28, height: 28 }}
-                    onClick={() => onDeleteSnapshot(snap.id)}
-                    aria-label="刪除快照"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

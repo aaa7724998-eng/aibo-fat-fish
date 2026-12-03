@@ -58,13 +58,15 @@ jobs:
           COMMIT_MSG=$(git log -1 --pretty=%s)
           VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
           VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          APK_SHA256=$(sha256sum release-out/aibo-fat-fish.apk | awk '{print $1}')
           jq -n \
             --argjson versionCode "$VERSION_CODE" \
             --arg versionName "$VERSION_NAME" \
             --arg apkUrl "https://github.com/aaa7724998-eng/aibo-fat-fish/releases/download/latest-apk/aibo-fat-fish.apk" \
+            --arg sha256 "$APK_SHA256" \
             --arg notes "$COMMIT_MSG" \
             --arg publishedAt "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
-            '{versionCode: $versionCode, versionName: $versionName, apkUrl: $apkUrl, notes: $notes, publishedAt: $publishedAt}' \
+            '{versionCode: $versionCode, versionName: $versionName, apkUrl: $apkUrl, sha256: $sha256, notes: $notes, publishedAt: $publishedAt}' \
             > release-out/latest-version.json
           cat release-out/latest-version.json
 

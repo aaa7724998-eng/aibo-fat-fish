@@ -150,6 +150,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   live2dEnabled: true,
   showInnerOsByDefault: false,
   notificationsEnabled: true,
+  backgroundMemoryExtraction: true,
 }
 
 export function getActiveModelId(settings: AppSettings, providerId = settings.activeProvider): string {

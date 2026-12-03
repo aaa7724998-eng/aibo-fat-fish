@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify'
 import { hasActiveApiKey } from '../config/providers'
 import type {
   AppSettings,
@@ -309,13 +310,40 @@ export function playAiboChiptuneMelody(): void {
 export function sanitizeSvgMarkup(raw: string): string | null {
   const match = raw.match(/<svg[\s\S]*?<\/svg>/i)
   if (!match) return null
-  const svg = match[0]
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript:/gi, '')
-  if (!svg.toLowerCase().includes('<svg')) return null
-  return svg
+
+  // Pre-strip obviously dangerous tags/schemes even before DOMPurify or in non-DOM test runtimes
+  const preCleaned = match[0]
+    .replace(/<(script|foreignObject|iframe|object|embed|use|set|animate|animateTransform|animateMotion)\b[\s\S]*?(?:\/>|<\/\1>)/gi, '')
+    .replace(/\son[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(?:xlink:)?href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/data\s*:\s*(?:text\/html|image\/svg)/gi, '')
+
+  let sanitized = preCleaned
+  if (typeof window !== 'undefined' && DOMPurify.isSupported) {
+    sanitized = DOMPurify.sanitize(preCleaned, {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      FORBID_TAGS: [
+        'script',
+        'foreignObject',
+        'iframe',
+        'object',
+        'embed',
+        'use',
+        'set',
+        'animate',
+        'animateTransform',
+        'animateMotion',
+      ],
+      FORBID_ATTR: ['xlink:href', 'href'],
+    })
+  }
+
+  const trimmed = sanitized.trim()
+  if (!trimmed.toLowerCase().startsWith('<svg') || !trimmed.toLowerCase().includes('</svg>')) {
+    return null
+  }
+  return trimmed
 }
 
 interface ProceduralArtPreset {

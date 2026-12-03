@@ -1,6 +1,6 @@
 import { DEFAULT_PERSONALITY } from '../config/presets'
 import { DEFAULT_SETTINGS } from '../config/providers'
-import type { AppPersistedState, MemoryItem } from '../types/fish'
+import type { AppPersistedState, AppSettings, MemoryItem, ProviderId } from '../types/fish'
 import { createInitialVitals } from './fishEngine'
 import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
 
@@ -100,6 +100,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
     messages: Array.isArray(raw.messages) ? raw.messages : [],
     moments: Array.isArray(raw.moments) ? raw.moments : [],
     activeExpression: raw.activeExpression ?? 'default',
+    activeSnapshotId: typeof raw.activeSnapshotId === 'string' ? raw.activeSnapshotId : undefined,
   }
 }
 
@@ -228,10 +229,38 @@ export function exportMemoriesToMarkdown(
   return lines.join('\n')
 }
 
-export function parseImportedBackup(rawJson: string): AppPersistedState {
+const PROVIDER_IDS: ProviderId[] = ['gemini', 'deepseek', 'openai', 'claude']
+
+export function serializeBackupForExport(
+  state: AppPersistedState,
+  options: { includeApiKeys?: boolean } = {}
+): string {
+  const cloned = structuredClone(state)
+  if (!options.includeApiKeys) {
+    for (const pid of PROVIDER_IDS) {
+      if (cloned.settings.providers[pid]) {
+        cloned.settings.providers[pid].apiKey = ''
+      }
+    }
+  }
+  return JSON.stringify(cloned, null, 2)
+}
+
+export function parseImportedBackup(
+  rawJson: string,
+  existingSettings?: AppSettings
+): AppPersistedState {
   const parsed = JSON.parse(rawJson) as Partial<AppPersistedState>
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('備份檔格式不正確')
   }
-  return mergeWithDefaults(parsed)
+  const merged = mergeWithDefaults(parsed)
+  if (existingSettings) {
+    for (const pid of PROVIDER_IDS) {
+      if (!merged.settings.providers[pid].apiKey.trim()) {
+        merged.settings.providers[pid].apiKey = existingSettings.providers[pid]?.apiKey ?? ''
+      }
+    }
+  }
+  return merged
 }

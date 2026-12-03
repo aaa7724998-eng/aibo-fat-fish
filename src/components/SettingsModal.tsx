@@ -508,6 +508,35 @@ export function SettingsModal({
             />
           </label>
 
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              fontSize: 13.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <span>
+              背景自動記憶萃取
+              <span style={{ display: 'block', fontSize: 11.5, fontWeight: 400, color: 'var(--ink-muted)' }}>
+                關閉可省一半免費 API 呼叫次數（仍保留對話內原生工具記記憶）
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={settings.backgroundMemoryExtraction}
+              onChange={(e) =>
+                onChangeSettings({
+                  ...settings,
+                  backgroundMemoryExtraction: e.target.checked,
+                })
+              }
+            />
+          </label>
+
           <div
             style={{
               padding: 12,

@@ -27,6 +27,7 @@ import {
 import {
   downloadArtifactSvg,
   playAiboChiptuneMelody,
+  sanitizeSvgMarkup,
 } from '../services/realEntertainment'
 import type {
   ArtifactKind,
@@ -349,13 +350,15 @@ export function LifeScheduleView({
                   </div>
                 </div>
 
-                {art.svgMarkup && (
-                  <div
-                    className="artifact-svg-frame"
-                    // Sanitized in realEntertainment.ts (scripts/handlers stripped)
-                    dangerouslySetInnerHTML={{ __html: art.svgMarkup }}
-                  />
-                )}
+                {art.svgMarkup && (() => {
+                  const safeSvg = sanitizeSvgMarkup(art.svgMarkup)
+                  return safeSvg ? (
+                    <div
+                      className="artifact-svg-frame"
+                      dangerouslySetInnerHTML={{ __html: safeSvg }}
+                    />
+                  ) : null
+                })()}
 
                 <div className="artifact-body-row">
                   {art.imageUrl && !art.svgMarkup && (

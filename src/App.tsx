@@ -19,10 +19,11 @@ import { PersonalityLabView } from './components/PersonalityLabView'
 import { SettingsModal } from './components/SettingsModal'
 import { SleepView } from './components/SleepView'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
+import { useAppUpdater } from './hooks/useAppUpdater'
+import { useFishPersistence } from './hooks/useFishPersistence'
+import { usePwaInstall } from './hooks/usePwaInstall'
 import { generateSingleText, streamFishReply } from './services/aiClient'
-import { syncNativeBackgroundConfig } from './services/backgroundBridge'
 import {
-  decayVitals,
   deriveMoodLabel,
   feedTokensAndUpdateVitals,
   getPetReaction,
@@ -52,26 +53,15 @@ import {
   cancelDailyFishNotifications,
   scheduleDailyFishNotifications,
   sendTestFishNotification,
-  syncNativeStatusBar,
 } from './services/nativeBridge'
 import { buildFishSystemPrompt } from './services/promptBuilder'
-import {
-  mapHobbyToArtifactKind,
-  runRealEntertainmentByKind,
-} from './services/realEntertainment'
+import { runRealEntertainmentByKind } from './services/realEntertainment'
 import {
   createInitialState,
   exportMemoriesToMarkdown,
-  loadPersistedState,
   parseImportedBackup,
-  savePersistedState,
+  serializeBackupForExport,
 } from './services/storage'
-import {
-  checkAppUpdate,
-  downloadAndInstallUpdate,
-  type DownloadProgressEvent,
-  type UpdateCheckResult,
-} from './services/updaterBridge'
 import type {
   AppPersistedState,
   ArtifactKind,
@@ -102,7 +92,6 @@ function downloadTextFile(filename: string, content: string, mime = 'text/plain;
 
 export default function App() {
   const [state, setState] = useState<AppPersistedState>(() => createInitialState())
-  const [hydrated, setHydrated] = useState(false)
   const [activeTab, setActiveTab] = useState<NavTab>('chat')
   const [lifeSubTab, setLifeSubTab] = useState<'schedule' | 'moments'>('schedule')
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -116,121 +105,17 @@ export default function App() {
   const [stageBubble, setStageBubble] = useState('')
   const [stageMode, setStageMode] = useState<StageMode>('hero')
   const [toast, setToast] = useState('')
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null)
-  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false)
-  const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [downloadingUpdate, setDownloadingUpdate] = useState(false)
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressEvent | null>(null)
-  const [installPrompt, setInstallPrompt] = useState<
-    (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
-  >(null)
-  const [isInstalledPwa, setIsInstalledPwa] = useState(() => {
-    if (typeof window === 'undefined') return false
-    const nav = window.navigator as Navigator & { standalone?: boolean }
-    return (
-      window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
-    )
-  })
 
   const abortRef = useRef<AbortController | null>(null)
   const stateRef = useRef(state)
-  useEffect(() => {
-    stateRef.current = state
-  }, [state])
-
-  // Silent background update check 2.5s after launch on Android APK
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void checkAppUpdate()
-        .then((res) => {
-          if (res?.hasUpdate) {
-            setUpdateInfo(res)
-          }
-        })
-        .catch(() => {
-          // silent fail when offline
-        })
-    }, 2500)
-    return () => window.clearTimeout(timer)
-  }, [])
-
-  useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault()
-      setInstallPrompt(
-        e as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
-      )
-    }
-    const onAppInstalled = () => {
-      setInstallPrompt(null)
-      setIsInstalledPwa(true)
-    }
-    window.addEventListener('beforeinstallprompt', onBeforeInstall)
-    window.addEventListener('appinstalled', onAppInstalled)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
-      window.removeEventListener('appinstalled', onAppInstalled)
-    }
-  }, [])
 
   const showToast = useCallback((text: string) => {
     setToast(text)
   }, [])
 
-  const handleTriggerInstall = useCallback(async () => {
-    if (!installPrompt) {
-      setSettingsOpen(true)
-      return
-    }
-    await installPrompt.prompt()
-    const choice = await installPrompt.userChoice
-    if (choice.outcome === 'accepted') {
-      setInstallPrompt(null)
-      showToast('📲 正在安裝 Aibo 大肥魚到手機主畫面！')
-    }
-  }, [installPrompt, showToast])
-
-  const handleCheckUpdate = useCallback(async () => {
-    setCheckingUpdate(true)
-    try {
-      const res = await checkAppUpdate()
-      if (!res) {
-        showToast('網頁版重新整理即可自動取得最新版本！')
-        return
-      }
-      setUpdateInfo(res)
-      setUpdateBannerDismissed(false)
-      if (res.hasUpdate) {
-        showToast(`✨ 發現新版 v${res.latestVersionName}！可直接點一鍵更新`)
-      } else {
-        showToast(`✅ 目前已經是最新版本（v${res.currentVersionName}）`)
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '檢查更新失敗')
-    } finally {
-      setCheckingUpdate(false)
-    }
-  }, [showToast])
-
-  const handleInstallUpdate = useCallback(async () => {
-    if (!updateInfo?.apkUrl || downloadingUpdate) return
-    setDownloadingUpdate(true)
-    setDownloadProgress({ percent: 0, downloadedMb: '0.0', totalMb: '' })
-    try {
-      const res = await downloadAndInstallUpdate(updateInfo.apkUrl, (ev) => {
-        setDownloadProgress(ev)
-      })
-      if (res.needsInstallPermission) {
-        showToast('請先開啟「允許來自此來源的應用程式」權限，再點一次更新！')
-      } else if (res.started) {
-        showToast('📦 下載完成！請在彈出的系統視窗點「更新」')
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '下載更新失敗')
-    } finally {
-      setDownloadingUpdate(false)
-    }
-  }, [updateInfo, downloadingUpdate, showToast])
+  const openSettings = useCallback(() => {
+    setSettingsOpen(true)
+  }, [])
 
   useEffect(() => {
     if (!toast) return
@@ -238,98 +123,21 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  // Load persisted IndexedDB/localStorage state on boot
-  useEffect(() => {
-    let active = true
-    void loadPersistedState().then((loaded) => {
-      if (!active) return
-      const ticked = tickFishLife(loaded.life, loaded.personality, new Date())
-      setState({
-        ...loaded,
-        vitals: decayVitals(loaded.vitals),
-        life: ticked.life,
-      })
-      setHydrated(true)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
-
-  // Autonomous daily schedule & hobby clock ticker (runs every 60s)
-  useEffect(() => {
-    if (!hydrated) return
-    const runTick = () => {
-      const snap = stateRef.current
-      const res = tickFishLife(snap.life, snap.personality, new Date())
-      if (res.life !== snap.life) {
-        setState((prev) => ({
-          ...prev,
-          life: res.life,
-        }))
-        if (res.leveledUp.length > 0) {
-          const h = res.leveledUp[0]
-          showToast(`🎉 ${h.emoji} ${h.name} 熟練度升級到 Lv.${h.level} 啦！`)
-        } else if (res.didRollover) {
-          showToast(`📅 ${snap.personality.fishName} 已經排好今天的新行程表囉！`)
-        }
-
-        // Autonomously fetch a real-world artifact for the latest newly completed hobby block!
-        const hobbyBlock = res.newlyCompleted.find((b) => Boolean(b.hobbyId))
-        if (hobbyBlock) {
-          const hobby = res.life.hobbies.find((h) => h.id === hobbyBlock.hobbyId)
-          const kind = mapHobbyToArtifactKind(hobby)
-          void runRealEntertainmentByKind(kind, {
-            settings: snap.settings,
-            personality: snap.personality,
-            vitals: snap.vitals,
-            memories: snap.memories,
-            nicknames: snap.nicknames,
-            fishBestGameScore: res.life.fishBestGameScore,
-          })
-            .then((artifact) => {
-              setState((prev) => ({
-                ...prev,
-                life: recordRealArtifact(prev.life, artifact, new Date()).life,
-              }))
-            })
-            .catch(() => {
-              // silent offline fallback
-            })
-        }
-      }
-    }
-    const timer = window.setInterval(runTick, 60_000)
-    return () => window.clearInterval(timer)
-  }, [hydrated, showToast])
-
-  // Debounced auto-save after hydration (+ sync native Android background worker config)
-  useEffect(() => {
-    if (!hydrated) return
-    const timer = window.setTimeout(() => {
-      void savePersistedState(state)
-      void syncNativeBackgroundConfig(state)
-    }, 280)
-    return () => window.clearTimeout(timer)
-  }, [state, hydrated])
-
-  // Theme resolver + native Android StatusBar sync
-  useEffect(() => {
-    const mode = state.settings.theme
-    const apply = () => {
-      const dark =
-        mode === 'dark' ||
-        (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-      void syncNativeStatusBar(dark)
-    }
-    apply()
-    if (mode === 'system') {
-      const mq = window.matchMedia('(prefers-color-scheme: dark)')
-      mq.addEventListener('change', apply)
-      return () => mq.removeEventListener('change', apply)
-    }
-  }, [state.settings.theme])
+  useFishPersistence({ state, setState, stateRef, showToast })
+  const { installPrompt, isInstalledPwa, handleTriggerInstall } = usePwaInstall(
+    showToast,
+    openSettings
+  )
+  const {
+    updateInfo,
+    updateBannerDismissed,
+    setUpdateBannerDismissed,
+    checkingUpdate,
+    downloadingUpdate,
+    downloadProgress,
+    handleCheckUpdate,
+    handleInstallUpdate,
+  } = useAppUpdater(showToast)
 
   const addMemoryItem = useCallback(
     (content: string, category: MemoryCategory, source: 'auto' | 'tool' | 'manual') => {
@@ -593,6 +401,7 @@ export default function App() {
         innerOs: '',
         createdAt: Date.now(),
         isStreaming: true,
+        presetSnapshotId: snap.activeSnapshotId,
       }
 
       const historyForModel = [...snap.messages.slice(-20), userMsg]
@@ -610,6 +419,7 @@ export default function App() {
       let nativeReasoning = ''
       let toolMemoriesAdded = 0
       let toolNicknameAdded = ''
+      let apiTokensTotal = 0
 
       try {
         await streamFishReply({
@@ -646,6 +456,9 @@ export default function App() {
               ),
             }))
           },
+          onUsage: (usage) => {
+            apiTokensTotal += usage.totalTokens
+          },
           tools: {
             onRemember: ({ content, category }) => {
               toolMemoriesAdded++
@@ -662,11 +475,12 @@ export default function App() {
         })
 
         const finalParsed = parseInnerOs(rawText, nativeReasoning)
-        const tokensUsed =
+        const estimatedTokens =
           estimateTokens(userMsg.content) +
           estimateTokens(finalParsed.spoken) +
           estimateTokens(finalParsed.innerOs) +
           (images.length > 0 ? 260 : 0)
+        const tokensUsed = apiTokensTotal > 0 ? apiTokensTotal : estimatedTokens
 
         setState((prev) => {
           const prevStage = getWeightStage(prev.vitals.weightKg)
@@ -701,27 +515,29 @@ export default function App() {
           showToast(`📓 小本本悄悄新增了 ${toolMemoriesAdded} 條記憶`)
         }
 
-        // Quiet zero-latency background memory extraction
+        // Quiet zero-latency background memory extraction (skipped if disabled or native tool already remembered)
         const latest = stateRef.current
-        void runBackgroundMemoryExtractor({
-          settings: latest.settings,
-          personality: latest.personality,
-          vitals: latest.vitals,
-          userMessage: userMsg.content,
-          assistantMessage: finalParsed.spoken || rawText,
-          existingMemories: latest.memories,
-          nicknames: latest.nicknames,
-        }).then((res) => {
-          for (const item of res.newMemories) {
-            addMemoryItem(item.content, item.category, 'auto')
-          }
-          if (res.newNickname) {
-            addNicknameItem(res.newNickname.nickname, res.newNickname.reason)
-            showToast(`🏷️ 她偷幫你取了新外號「${res.newNickname.nickname}」`)
-          } else if (res.newMemories.length > 0 && toolMemoriesAdded === 0) {
-            showToast(`📓 她悄悄記住了你 ${res.newMemories.length} 件事`)
-          }
-        })
+        if (latest.settings.backgroundMemoryExtraction && toolMemoriesAdded === 0) {
+          void runBackgroundMemoryExtractor({
+            settings: latest.settings,
+            personality: latest.personality,
+            vitals: latest.vitals,
+            userMessage: userMsg.content,
+            assistantMessage: finalParsed.spoken || rawText,
+            existingMemories: latest.memories,
+            nicknames: latest.nicknames,
+          }).then((res) => {
+            for (const item of res.newMemories) {
+              addMemoryItem(item.content, item.category, 'auto')
+            }
+            if (res.newNickname) {
+              addNicknameItem(res.newNickname.nickname, res.newNickname.reason)
+              showToast(`🏷️ 她偷幫你取了新外號「${res.newNickname.nickname}」`)
+            } else if (res.newMemories.length > 0) {
+              showToast(`📓 她悄悄記住了你 ${res.newMemories.length} 件事`)
+            }
+          })
+        }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') {
           setState((prev) => ({
@@ -755,14 +571,40 @@ export default function App() {
 
   const handleFeedback = useCallback(
     (messageId: string, rating: FeedbackRating, tag?: string) => {
-      setState((prev) => ({
-        ...prev,
-        messages: prev.messages.map((m) =>
-          m.id === messageId
-            ? { ...m, feedback: { rating, tag, at: Date.now() } }
-            : m
-        ),
-      }))
+      setState((prev) => {
+        const target = prev.messages.find((m) => m.id === messageId)
+        if (!target) return prev
+        const prevRating = target.feedback?.rating
+        const snapId = target.presetSnapshotId ?? prev.activeSnapshotId
+
+        const nextSnapshots =
+          snapId && prevRating !== rating
+            ? prev.snapshots.map((s) => {
+                if (s.id !== snapId) return s
+                let good = s.goodCount
+                let bad = s.badCount
+                if (prevRating === 'up') good = Math.max(0, good - 1)
+                if (prevRating === 'down') bad = Math.max(0, bad - 1)
+                if (rating === 'up') good += 1
+                if (rating === 'down') bad += 1
+                return { ...s, goodCount: good, badCount: bad }
+              })
+            : prev.snapshots
+
+        return {
+          ...prev,
+          snapshots: nextSnapshots,
+          messages: prev.messages.map((m) =>
+            m.id === messageId
+              ? {
+                  ...m,
+                  presetSnapshotId: snapId,
+                  feedback: { rating, tag, at: Date.now() },
+                }
+              : m
+          ),
+        }
+      })
       showToast(rating === 'up' ? '已標記：這組人格對味 👍' : '已標記：待去人格實驗室微調 🧪')
     },
     [showToast]
@@ -1129,6 +971,7 @@ export default function App() {
         }
         return {
           ...prev,
+          activeSnapshotId: snap.id,
           snapshots: [snap, ...prev.snapshots],
         }
       })
@@ -1141,6 +984,7 @@ export default function App() {
     (snap: PersonalitySnapshot) => {
       setState((prev) => ({
         ...prev,
+        activeSnapshotId: snap.id,
         personality: structuredClone(snap.config),
       }))
       showToast(`已切回快照「${snap.name}」`)
@@ -1280,60 +1124,63 @@ export default function App() {
       )}
 
       <main className="main-body">
-        {activeTab === 'chat' && (
-          <div className="chat-workspace">
-            <FishStage
-              fishName={state.personality.fishName}
-              live2dEnabled={state.settings.live2dEnabled}
-              activeExpression={state.activeExpression}
-              vitals={state.vitals}
-              bubbleText={stageBubble}
-              isSpeaking={isStreaming}
-              stageMode={stageMode}
-              currentActivityLabel={getShortActivityLabel(state.life)}
-              onOpenLifeSchedule={() => {
-                setLifeSubTab('schedule')
-                setActiveTab('moments')
-              }}
-              onChangeStageMode={setStageMode}
-              onClearBubble={() => setStageBubble('')}
-              onSelectExpression={(expr: ExpressionId) =>
-                setState((prev) => ({ ...prev, activeExpression: expr }))
-              }
-              onToggleLive2d={() =>
-                setState((prev) => ({
-                  ...prev,
-                  settings: { ...prev.settings, live2dEnabled: !prev.settings.live2dEnabled },
-                }))
-              }
-              onPoke={handlePoke}
-              onPet={handlePet}
-              onFeedRice={handleFeedRice}
-            />
+        <div
+          className="chat-workspace"
+          style={activeTab === 'chat' ? undefined : { display: 'none' }}
+          aria-hidden={activeTab !== 'chat'}
+        >
+          <FishStage
+            fishName={state.personality.fishName}
+            live2dEnabled={state.settings.live2dEnabled}
+            activeExpression={state.activeExpression}
+            vitals={state.vitals}
+            bubbleText={stageBubble}
+            isSpeaking={isStreaming}
+            paused={activeTab !== 'chat'}
+            stageMode={stageMode}
+            currentActivityLabel={getShortActivityLabel(state.life)}
+            onOpenLifeSchedule={() => {
+              setLifeSubTab('schedule')
+              setActiveTab('moments')
+            }}
+            onChangeStageMode={setStageMode}
+            onClearBubble={() => setStageBubble('')}
+            onSelectExpression={(expr: ExpressionId) =>
+              setState((prev) => ({ ...prev, activeExpression: expr }))
+            }
+            onToggleLive2d={() =>
+              setState((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, live2dEnabled: !prev.settings.live2dEnabled },
+              }))
+            }
+            onPoke={handlePoke}
+            onPet={handlePet}
+            onFeedRice={handleFeedRice}
+          />
 
-            <ChatView
-              fishName={state.personality.fishName}
-              messages={state.messages}
-              isStreaming={isStreaming}
-              hasApiKey={connected}
-              memoryCount={state.memories.length}
-              showInnerOsByDefault={state.settings.showInnerOsByDefault}
-              stageMode={stageMode}
-              onToggleDrawer={() =>
-                setStageMode((m) => (m === 'hero' ? 'compact' : 'hero'))
+          <ChatView
+            fishName={state.personality.fishName}
+            messages={state.messages}
+            isStreaming={isStreaming}
+            hasApiKey={connected}
+            memoryCount={state.memories.length}
+            showInnerOsByDefault={state.settings.showInnerOsByDefault}
+            stageMode={stageMode}
+            onToggleDrawer={() =>
+              setStageMode((m) => (m === 'hero' ? 'compact' : 'hero'))
+            }
+            onSend={(t, imgs) => void handleSend(t, imgs)}
+            onStop={handleStop}
+            onFeedback={handleFeedback}
+            onClearChat={() => {
+              if (window.confirm('確定清空目前聊天紀錄嗎？（小本本記憶與體重會保留）')) {
+                setState((prev) => ({ ...prev, messages: [] }))
               }
-              onSend={(t, imgs) => void handleSend(t, imgs)}
-              onStop={handleStop}
-              onFeedback={handleFeedback}
-              onClearChat={() => {
-                if (window.confirm('確定清空目前聊天紀錄嗎？（小本本記憶與體重會保留）')) {
-                  setState((prev) => ({ ...prev, messages: [] }))
-                }
-              }}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
-          </div>
-        )}
+            }}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        </div>
 
         {activeTab === 'sleep' && (
           <SleepView
@@ -1472,16 +1319,16 @@ export default function App() {
             onExportJson={() => {
               downloadTextFile(
                 `aibo-fat-fish-backup-${new Date().toISOString().slice(0, 10)}.json`,
-                JSON.stringify(state, null, 2),
+                serializeBackupForExport(state),
                 'application/json;charset=utf-8'
               )
-              showToast('已匯出完整備份 JSON')
+              showToast('已匯出備份 JSON（已自動移除 API Key 保護隱私）')
             }}
             onImportJson={(raw) => {
               try {
-                const imported = parseImportedBackup(raw)
+                const imported = parseImportedBackup(raw, stateRef.current.settings)
                 setState(imported)
-                showToast('✅ 已還原備份資料！')
+                showToast('✅ 已還原備份資料（已保留原本的 API Key）！')
               } catch (err) {
                 showToast(err instanceof Error ? err.message : '匯入失敗')
               }
@@ -1493,6 +1340,7 @@ export default function App() {
           <PersonalityLabView
             personality={state.personality}
             snapshots={state.snapshots}
+            activeSnapshotId={state.activeSnapshotId}
             onChangePersonality={(next) =>
               setState((prev) => ({ ...prev, personality: next }))
             }
@@ -1501,6 +1349,7 @@ export default function App() {
             onDeleteSnapshot={(id) =>
               setState((prev) => ({
                 ...prev,
+                activeSnapshotId: prev.activeSnapshotId === id ? undefined : prev.activeSnapshotId,
                 snapshots: prev.snapshots.filter((s) => s.id !== id),
               }))
             }

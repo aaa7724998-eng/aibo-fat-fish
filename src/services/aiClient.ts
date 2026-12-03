@@ -20,6 +20,12 @@ export interface FishToolCallbacks {
   onExpression?: (expression: ExpressionId) => void
 }
 
+export interface TokenUsage {
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+}
+
 export interface StreamFishOptions {
   settings: AppSettings
   personality: PersonalityConfig
@@ -32,6 +38,7 @@ export interface StreamFishOptions {
   signal: AbortSignal
   onChunk: (delta: string) => void
   onReasoning?: (delta: string) => void
+  onUsage?: (usage: TokenUsage) => void
   tools?: FishToolCallbacks
   systemPromptOverride?: string
   disableTools?: boolean
@@ -233,7 +240,7 @@ function toGeminiToolDecl(spec: ToolSpec) {
 }
 
 async function streamGemini(options: StreamFishOptions, systemPrompt: string): Promise<void> {
-  const { settings, messages, signal, onChunk, onReasoning, tools, disableTools } = options
+  const { settings, messages, signal, onChunk, onReasoning, onUsage, tools, disableTools } = options
   const cfg = settings.providers.gemini
   const model = getActiveModelId(settings, 'gemini')
   const baseUrl = normalizeBaseUrl(cfg.baseUrl, PROVIDERS.gemini.defaultBaseUrl)
@@ -299,10 +306,21 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
     }> = []
     const rawModelParts: Array<Record<string, unknown>> = []
     let emittedText = false
+    let roundUsage: TokenUsage | null = null
 
     await readSseStream(res, signal, (raw) => {
       try {
         const json = JSON.parse(raw)
+        const um = json?.usageMetadata
+        if (um && typeof um === 'object') {
+          const inputTokens = Number(um.promptTokenCount) || 0
+          const outputTokens =
+            (Number(um.candidatesTokenCount) || 0) + (Number(um.thoughtsTokenCount) || 0)
+          const totalTokens = Number(um.totalTokenCount) || inputTokens + outputTokens
+          if (totalTokens > 0) {
+            roundUsage = { inputTokens, outputTokens, totalTokens }
+          }
+        }
         const parts = json?.candidates?.[0]?.content?.parts
         if (!Array.isArray(parts)) return
         for (const rawPart of parts) {
@@ -343,6 +361,10 @@ async function streamGemini(options: StreamFishOptions, systemPrompt: string): P
       }
     })
 
+    if (roundUsage) {
+      onUsage?.(roundUsage)
+    }
+
     if (pendingCalls.length === 0 || emittedText) {
       for (const call of pendingCalls) {
         executeTool(call.name, call.args, tools)
@@ -375,14 +397,15 @@ async function streamOpenAiCompatible(
   systemPrompt: string,
   providerId: 'deepseek' | 'openai'
 ): Promise<void> {
-  const { settings, messages, signal, onChunk, onReasoning, tools, disableTools } = options
+  const { settings, messages, signal, onChunk, onReasoning, onUsage, tools, disableTools } = options
   const cfg = settings.providers[providerId]
   const model = getActiveModelId(settings, providerId)
   const baseUrl = normalizeBaseUrl(cfg.baseUrl, PROVIDERS[providerId].defaultBaseUrl)
   const endpoint = `${baseUrl}/chat/completions`
   const isReasoner = model.includes('reasoner')
+  const useTools = !disableTools && !isReasoner
 
-  const apiMessages: Array<Record<string, unknown>> = [
+  const baseMessages: Array<Record<string, unknown>> = [
     { role: 'system', content: systemPrompt },
     ...messages
       .filter((m) => !m.isError && (m.content.trim().length > 0 || (m.images && m.images.length > 0)))
@@ -402,114 +425,306 @@ async function streamOpenAiCompatible(
       }),
   ]
 
-  const body: Record<string, unknown> = {
-    model,
-    messages: apiMessages,
-    stream: true,
-    ...(isReasoner ? {} : { temperature: settings.temperature }),
-  }
+  const loopMessages = [...baseMessages]
 
-  if (!disableTools && !isReasoner) {
-    body.tools = FISH_TOOLS.map((t) => ({ type: 'function', function: t }))
-  }
+  for (let round = 0; round < 3; round++) {
+    const body: Record<string, unknown> = {
+      model,
+      messages: loopMessages,
+      stream: true,
+      stream_options: { include_usage: true },
+      ...(isReasoner ? {} : { temperature: settings.temperature }),
+    }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cfg.apiKey.trim()}`,
-    },
-    body: JSON.stringify(body),
-    signal,
-  })
+    if (useTools) {
+      body.tools = FISH_TOOLS.map((t) => ({ type: 'function', function: t }))
+    }
 
-  if (!res.ok) {
-    throw new Error(await parseHttpError(res))
-  }
+    let res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey.trim()}`,
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
 
-  const toolAcc = new Map<number, { name: string; args: string }>()
+    // Graceful retry without tools/stream_options if a custom OpenAI-compatible endpoint rejects them
+    if (!res.ok && res.status === 400) {
+      delete body.tools
+      delete body.stream_options
+      body.messages = baseMessages
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.apiKey.trim()}`,
+        },
+        body: JSON.stringify(body),
+        signal,
+      })
+    }
 
-  await readSseStream(res, signal, (raw) => {
-    try {
-      const json = JSON.parse(raw)
-      const delta = json?.choices?.[0]?.delta
-      if (!delta) return
+    if (!res.ok) {
+      throw new Error(await parseHttpError(res))
+    }
 
-      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
-        onReasoning?.(delta.reasoning_content)
+    const toolAcc = new Map<number, { id: string; name: string; args: string }>()
+    let emittedText = false
+    let assistantText = ''
+    let roundUsage: TokenUsage | null = null
+
+    await readSseStream(res, signal, (raw) => {
+      try {
+        const json = JSON.parse(raw)
+        if (json?.usage && typeof json.usage === 'object') {
+          const inputTokens = Number(json.usage.prompt_tokens) || 0
+          const outputTokens = Number(json.usage.completion_tokens) || 0
+          const totalTokens = Number(json.usage.total_tokens) || inputTokens + outputTokens
+          if (totalTokens > 0) {
+            roundUsage = { inputTokens, outputTokens, totalTokens }
+          }
+        }
+        const delta = json?.choices?.[0]?.delta
+        if (!delta) return
+
+        if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
+          onReasoning?.(delta.reasoning_content)
+        }
+        if (typeof delta.content === 'string' && delta.content.length > 0) {
+          emittedText = true
+          assistantText += delta.content
+          onChunk(delta.content)
+        }
+        if (Array.isArray(delta.tool_calls)) {
+          for (const tc of delta.tool_calls) {
+            const idx = typeof tc.index === 'number' ? tc.index : 0
+            const existing = toolAcc.get(idx) ?? { id: '', name: '', args: '' }
+            if (typeof tc.id === 'string' && tc.id) existing.id = tc.id
+            if (tc.function?.name) existing.name += String(tc.function.name)
+            if (tc.function?.arguments) existing.args += String(tc.function.arguments)
+            toolAcc.set(idx, existing)
+          }
+        }
+      } catch {
+        // ignore
       }
-      if (typeof delta.content === 'string' && delta.content.length > 0) {
-        onChunk(delta.content)
-      }
-      if (Array.isArray(delta.tool_calls)) {
-        for (const tc of delta.tool_calls) {
-          const idx = typeof tc.index === 'number' ? tc.index : 0
-          const existing = toolAcc.get(idx) ?? { name: '', args: '' }
-          if (tc.function?.name) existing.name += String(tc.function.name)
-          if (tc.function?.arguments) existing.args += String(tc.function.arguments)
-          toolAcc.set(idx, existing)
+    })
+
+    if (roundUsage) {
+      onUsage?.(roundUsage)
+    }
+
+    const pendingCalls = [...toolAcc.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, tc], idx) => ({
+        id: tc.id || `call_${round}_${idx}`,
+        name: tc.name.trim(),
+        args: tc.args || '{}',
+      }))
+      .filter((tc) => tc.name.length > 0)
+
+    if (pendingCalls.length === 0 || emittedText) {
+      for (const tc of pendingCalls) {
+        try {
+          const parsed = JSON.parse(tc.args) as Record<string, unknown>
+          executeTool(tc.name, parsed, tools)
+        } catch {
+          // ignore malformed args
         }
       }
-    } catch {
-      // ignore
+      return
     }
-  })
 
-  for (const [, tc] of toolAcc) {
-    if (!tc.name) continue
-    try {
-      const parsed = JSON.parse(tc.args || '{}') as Record<string, unknown>
-      executeTool(tc.name, parsed, tools)
-    } catch {
-      // ignore malformed args
+    loopMessages.push({
+      role: 'assistant',
+      content: assistantText || null,
+      tool_calls: pendingCalls.map((tc) => ({
+        id: tc.id,
+        type: 'function',
+        function: { name: tc.name, arguments: tc.args },
+      })),
+    })
+
+    for (const tc of pendingCalls) {
+      let result = '工具參數解析失敗'
+      try {
+        const parsed = JSON.parse(tc.args) as Record<string, unknown>
+        result = executeTool(tc.name, parsed, tools)
+      } catch {
+        // fallback error result
+      }
+      loopMessages.push({
+        role: 'tool',
+        tool_call_id: tc.id,
+        content: result,
+      })
     }
   }
 }
 
 async function streamClaude(options: StreamFishOptions, systemPrompt: string): Promise<void> {
-  const { settings, messages, signal, onChunk } = options
+  const { settings, messages, signal, onChunk, onReasoning, onUsage, tools, disableTools } = options
   const cfg = settings.providers.claude
   const model = getActiveModelId(settings, 'claude')
   const baseUrl = normalizeBaseUrl(cfg.baseUrl, PROVIDERS.claude.defaultBaseUrl)
   const endpoint = `${baseUrl}/v1/messages`
+  const useTools = !disableTools
 
-  const apiMessages = messages
-    .filter((m) => !m.isError && m.content.trim().length > 0)
-    .map((m) => ({ role: m.role, content: m.content }))
+  const baseMessages: Array<Record<string, unknown>> = messages
+    .filter((m) => !m.isError && (m.content.trim().length > 0 || (m.images && m.images.length > 0)))
+    .map((m) => {
+      if (m.images?.length) {
+        const blocks: Array<Record<string, unknown>> = m.images.map((img) => ({
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: img.mimeType,
+            data: img.base64,
+          },
+        }))
+        if (m.content.trim()) {
+          blocks.push({ type: 'text', text: m.content })
+        }
+        return { role: m.role, content: blocks }
+      }
+      return { role: m.role, content: m.content }
+    })
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': cfg.apiKey.trim(),
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
+  const loopMessages = [...baseMessages]
+
+  for (let round = 0; round < 3; round++) {
+    const body: Record<string, unknown> = {
       model,
       max_tokens: 1400,
       temperature: settings.temperature,
       system: systemPrompt,
-      messages: apiMessages,
+      messages: loopMessages,
       stream: true,
-    }),
-    signal,
-  })
-
-  if (!res.ok) {
-    throw new Error(await parseHttpError(res))
-  }
-
-  await readSseStream(res, signal, (raw) => {
-    try {
-      const json = JSON.parse(raw)
-      if (json?.type === 'content_block_delta' && typeof json?.delta?.text === 'string') {
-        onChunk(json.delta.text)
-      }
-    } catch {
-      // ignore
     }
-  })
+    if (useTools) {
+      body.tools = FISH_TOOLS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+      }))
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': cfg.apiKey.trim(),
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+
+    if (!res.ok) {
+      throw new Error(await parseHttpError(res))
+    }
+
+    const toolBlocks = new Map<number, { id: string; name: string; inputJson: string }>()
+    let emittedText = false
+    let assistantText = ''
+    let inputTokens = 0
+    let outputTokens = 0
+
+    await readSseStream(res, signal, (raw) => {
+      try {
+        const json = JSON.parse(raw)
+        if (json?.type === 'message_start' && json?.message?.usage) {
+          inputTokens = Number(json.message.usage.input_tokens) || inputTokens
+          outputTokens = Number(json.message.usage.output_tokens) || outputTokens
+        }
+        if (json?.type === 'message_delta' && json?.usage) {
+          outputTokens = Number(json.usage.output_tokens) || outputTokens
+        }
+        if (json?.type === 'content_block_start' && json?.content_block?.type === 'tool_use') {
+          const idx = typeof json.index === 'number' ? json.index : toolBlocks.size
+          toolBlocks.set(idx, {
+            id: String(json.content_block.id || `toolu_${round}_${idx}`),
+            name: String(json.content_block.name || ''),
+            inputJson: '',
+          })
+          return
+        }
+        if (json?.type === 'content_block_delta') {
+          if (json?.delta?.type === 'thinking_delta' && typeof json?.delta?.thinking === 'string') {
+            onReasoning?.(json.delta.thinking)
+          } else if (typeof json?.delta?.text === 'string' && json.delta.text.length > 0) {
+            emittedText = true
+            assistantText += json.delta.text
+            onChunk(json.delta.text)
+          } else if (
+            json?.delta?.type === 'input_json_delta' &&
+            typeof json?.delta?.partial_json === 'string'
+          ) {
+            const idx = typeof json.index === 'number' ? json.index : 0
+            const existing = toolBlocks.get(idx)
+            if (existing) {
+              existing.inputJson += json.delta.partial_json
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    })
+
+    if (inputTokens + outputTokens > 0) {
+      onUsage?.({
+        inputTokens,
+        outputTokens,
+        totalTokens: inputTokens + outputTokens,
+      })
+    }
+
+    const pendingTools = [...toolBlocks.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, tb]) => {
+        let input: Record<string, unknown> = {}
+        try {
+          input = tb.inputJson ? (JSON.parse(tb.inputJson) as Record<string, unknown>) : {}
+        } catch {
+          input = {}
+        }
+        return { id: tb.id, name: tb.name.trim(), input }
+      })
+      .filter((tb) => tb.name.length > 0)
+
+    if (pendingTools.length === 0 || emittedText) {
+      for (const tb of pendingTools) {
+        executeTool(tb.name, tb.input, tools)
+      }
+      return
+    }
+
+    const assistantBlocks: Array<Record<string, unknown>> = []
+    if (assistantText) {
+      assistantBlocks.push({ type: 'text', text: assistantText })
+    }
+    for (const tb of pendingTools) {
+      assistantBlocks.push({
+        type: 'tool_use',
+        id: tb.id,
+        name: tb.name,
+        input: tb.input,
+      })
+    }
+    loopMessages.push({ role: 'assistant', content: assistantBlocks })
+    loopMessages.push({
+      role: 'user',
+      content: pendingTools.map((tb) => ({
+        type: 'tool_result',
+        tool_use_id: tb.id,
+        content: executeTool(tb.name, tb.input, tools),
+      })),
+    })
+  }
 }
 
 async function streamDemoReply(options: StreamFishOptions): Promise<void> {

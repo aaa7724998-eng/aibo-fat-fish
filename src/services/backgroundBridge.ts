@@ -47,6 +47,7 @@ interface FishBackgroundPluginInterface {
     nightHour?: number
   }) => Promise<{ enabled: boolean }>
   triggerTestBackgroundAi: () => Promise<{ queued: boolean }>
+  consumePendingOverlayActions: () => Promise<{ riceBowls: number; petCount: number }>
 }
 
 const FishBackground = registerPlugin<FishBackgroundPluginInterface>('FishBackground')
@@ -188,4 +189,22 @@ export async function triggerTestBackgroundAiPush(): Promise<boolean> {
   }
   const res = await FishBackground.triggerTestBackgroundAi()
   return Boolean(res.queued)
+}
+
+export async function consumePendingOverlayActions(): Promise<{
+  riceBowls: number
+  petCount: number
+}> {
+  if (!Capacitor.isNativePlatform()) {
+    return { riceBowls: 0, petCount: 0 }
+  }
+  try {
+    const res = await FishBackground.consumePendingOverlayActions()
+    return {
+      riceBowls: Math.max(0, Number(res.riceBowls) || 0),
+      petCount: Math.max(0, Number(res.petCount) || 0),
+    }
+  } catch {
+    return { riceBowls: 0, petCount: 0 }
+  }
 }

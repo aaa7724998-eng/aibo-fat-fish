@@ -22,6 +22,8 @@ import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
 
 @CapacitorPlugin(name = "FishUpdater")
 class FishUpdaterPlugin : Plugin() {
@@ -33,6 +35,23 @@ class FishUpdaterPlugin : Plugin() {
             "https://github.com/aaa7724998-eng/aibo-fat-fish/releases/download/latest-apk/latest-version.json"
         private const val DEFAULT_APK_URL =
             "https://github.com/aaa7724998-eng/aibo-fat-fish/releases/download/latest-apk/aibo-fat-fish.apk"
+        private val ALLOWED_HOSTS = setOf(
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "raw.githubusercontent.com",
+        )
+    }
+
+    private fun validateTrustedUpdateUrl(urlStr: String) {
+        val parsed = URL(urlStr)
+        if (!parsed.protocol.equals("https", ignoreCase = true)) {
+            throw Exception("僅允許透過 HTTPS 下載官方更新")
+        }
+        val host = parsed.host.lowercase(Locale.US)
+        if (host !in ALLOWED_HOSTS) {
+            throw Exception("拒絕不受信任的更新網域：$host")
+        }
     }
 
     private fun readInstalledVersion(): Pair<Long, String> {
@@ -63,14 +82,18 @@ class FishUpdaterPlugin : Plugin() {
         val metaUrl = call.getString("metaUrl") ?: DEFAULT_META_URL
         scope.launch {
             try {
+                validateTrustedUpdateUrl(metaUrl)
                 val (curCode, curName) = readInstalledVersion()
                 val text = httpGetTextFollowingRedirects("$metaUrl?t=${System.currentTimeMillis()}")
                 val json = JSONObject(text)
                 val latestCode = json.optLong("versionCode", curCode)
                 val latestName = json.optString("versionName", curName)
                 val apkUrl = json.optString("apkUrl", DEFAULT_APK_URL).ifBlank { DEFAULT_APK_URL }
+                val sha256 = json.optString("sha256", "").trim().lowercase(Locale.US)
                 val notes = json.optString("notes", "")
                 val publishedAt = json.optString("publishedAt", "")
+
+                validateTrustedUpdateUrl(apkUrl)
 
                 call.resolve(
                     JSObject()
@@ -80,6 +103,7 @@ class FishUpdaterPlugin : Plugin() {
                         .put("latestVersionCode", latestCode)
                         .put("latestVersionName", latestName)
                         .put("apkUrl", apkUrl)
+                        .put("sha256", sha256)
                         .put("notes", notes)
                         .put("publishedAt", publishedAt)
                 )
@@ -92,6 +116,14 @@ class FishUpdaterPlugin : Plugin() {
     @PluginMethod
     fun downloadAndInstall(call: PluginCall) {
         val apkUrl = call.getString("apkUrl")?.takeIf { it.isNotBlank() } ?: DEFAULT_APK_URL
+        val expectedSha256 = call.getString("expectedSha256")?.trim()?.lowercase(Locale.US) ?: ""
+
+        try {
+            validateTrustedUpdateUrl(apkUrl)
+        } catch (e: Exception) {
+            call.reject("下載更新失敗：${e.message}")
+            return
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             try {
@@ -118,6 +150,7 @@ class FishUpdaterPlugin : Plugin() {
                 val totalBytes = conn.contentLengthLong
                 var downloaded = 0L
                 var lastPct = -1
+                val digest = MessageDigest.getInstance("SHA-256")
 
                 try {
                     BufferedInputStream(conn.inputStream).use { input ->
@@ -127,6 +160,7 @@ class FishUpdaterPlugin : Plugin() {
                                 val read = input.read(buf)
                                 if (read == -1) break
                                 output.write(buf, 0, read)
+                                digest.update(buf, 0, read)
                                 downloaded += read
                                 val pct = if (totalBytes > 0) {
                                     ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
@@ -137,10 +171,10 @@ class FishUpdaterPlugin : Plugin() {
                                     lastPct = pct
                                     val ev = JSObject()
                                         .put("percent", pct)
-                                        .put("downloadedMb", String.format("%.1f", downloaded / 1048576.0))
+                                        .put("downloadedMb", String.format(Locale.US, "%.1f", downloaded / 1048576.0))
                                         .put(
                                             "totalMb",
-                                            if (totalBytes > 0) String.format("%.1f", totalBytes / 1048576.0) else ""
+                                            if (totalBytes > 0) String.format(Locale.US, "%.1f", totalBytes / 1048576.0) else ""
                                         )
                                     notifyListeners("downloadProgress", ev)
                                 }
@@ -149,6 +183,16 @@ class FishUpdaterPlugin : Plugin() {
                     }
                 } finally {
                     conn.disconnect()
+                }
+
+                if (expectedSha256.isNotEmpty()) {
+                    val actualSha256 = digest.digest().joinToString("") { b ->
+                        String.format(Locale.US, "%02x", b)
+                    }
+                    if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                        outFile.delete()
+                        throw Exception("APK 完整性校驗失敗（SHA-256 不符），已取消安裝")
+                    }
                 }
 
                 val apkUri = FileProvider.getUriForFile(
@@ -173,11 +217,12 @@ class FishUpdaterPlugin : Plugin() {
     private fun openFollowingRedirects(urlStr: String, maxRedirects: Int = 6): HttpURLConnection {
         var currentUrl = urlStr
         repeat(maxRedirects) {
+            validateTrustedUpdateUrl(currentUrl)
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15000
                 readTimeout = 30000
-                setRequestProperty("User-Agent", "AiboFatFish-Updater/1.1")
+                setRequestProperty("User-Agent", "AiboFatFish-Updater/1.2")
             }
             val code = conn.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {

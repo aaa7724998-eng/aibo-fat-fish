@@ -97,6 +97,24 @@ class FishBackgroundPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun consumePendingOverlayActions(call: PluginCall) {
+        val prefs = context.getSharedPreferences(FishBackgroundWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val riceBowls = prefs.getInt(FishOverlayService.PREF_PENDING_RICE, 0)
+        val petCount = prefs.getInt(FishOverlayService.PREF_PENDING_PETS, 0)
+        if (riceBowls > 0 || petCount > 0) {
+            prefs.edit()
+                .putInt(FishOverlayService.PREF_PENDING_RICE, 0)
+                .putInt(FishOverlayService.PREF_PENDING_PETS, 0)
+                .apply()
+        }
+        call.resolve(
+            JSObject()
+                .put("riceBowls", riceBowls)
+                .put("petCount", petCount)
+        )
+    }
+
+    @PluginMethod
     fun requestOverlayPermission(call: PluginCall) {
         if (Settings.canDrawOverlays(context)) {
             call.resolve(JSObject().put("granted", true))

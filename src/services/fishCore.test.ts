@@ -190,18 +190,41 @@ describe('lifeEngine autonomous daily schedule', () => {
   })
 })
 
+import { vi } from 'vitest'
+import { streamFishReply } from './aiClient'
 import { recordRealArtifact, recordUserGameResult } from './lifeEngine'
 import { createFishSoloGameArtifact, sanitizeSvgMarkup } from './realEntertainment'
+import { createInitialState, parseImportedBackup, serializeBackupForExport } from './storage'
+
+function makeSseResponse(events: string[]): Response {
+  const encoder = new TextEncoder()
+  const payload = events.map((e) => `data: ${e}\n\n`).join('') + 'data: [DONE]\n\n'
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(payload))
+      controller.close()
+    },
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  })
+}
 
 describe('realEntertainment & artifact recording', () => {
-  it('sanitizes SVG artwork safely by stripping scripts and inline handlers', () => {
+  it('sanitizes SVG artwork safely by stripping scripts, foreignObject, use/animate, href, and inline handlers', () => {
     const dirty =
-      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>evil()</script><circle cx="10" cy="10" r="5" onclick="hack()"/></svg>'
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>evil()</script><foreignObject><body>bad</body></foreignObject><use href="data:image/svg+xml;base64,abc"/><animate attributeName="href" to="javascript:alert(1)"/><a xlink:href="javascript:alert(2)"><circle cx="10" cy="10" r="5" onclick="hack()"/></a></svg>'
     const clean = sanitizeSvgMarkup(dirty)
     expect(clean).not.toBeNull()
     expect(clean).not.toContain('<script')
+    expect(clean).not.toContain('<foreignObject')
+    expect(clean).not.toContain('<use')
+    expect(clean).not.toContain('<animate')
     expect(clean).not.toContain('onload')
     expect(clean).not.toContain('onclick')
+    expect(clean).not.toContain('javascript:')
+    expect(clean).not.toContain('xlink:href')
     expect(clean).toContain('<circle')
   })
 
@@ -220,5 +243,201 @@ describe('realEntertainment & artifact recording', () => {
     expect(played.isNewRecord).toBe(true)
     expect(played.life.userBestGameScore).toBe(345)
     expect(summarizeLifeForPrompt(played.life, now)).toContain('345 分')
+  })
+})
+
+describe('backup privacy & key preservation', () => {
+  it('redacts all provider API keys on export and preserves existing local keys on import', () => {
+    const state = createInitialState()
+    state.settings.providers.gemini.apiKey = 'AIzaSySecretKey123'
+    state.settings.providers.openai.apiKey = 'sk-secret-openai'
+    state.vitals.weightKg = 55.5
+
+    const exported = serializeBackupForExport(state)
+    expect(exported).not.toContain('AIzaSySecretKey123')
+    expect(exported).not.toContain('sk-secret-openai')
+
+    const localSettings = structuredClone(state.settings)
+    const restored = parseImportedBackup(exported, localSettings)
+    expect(restored.vitals.weightKg).toBe(55.5)
+    expect(restored.settings.providers.gemini.apiKey).toBe('AIzaSySecretKey123')
+    expect(restored.settings.providers.openai.apiKey).toBe('sk-secret-openai')
+  })
+})
+
+describe('aiClient multi-round tool calling', () => {
+  it('completes a second round after OpenAI/DeepSeek tool_calls so replies are never blank', async () => {
+    const state = createInitialState()
+    state.settings.activeProvider = 'openai'
+    state.settings.providers.openai.apiKey = 'sk-test'
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        makeSseResponse([
+          JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_1',
+                      function: {
+                        name: 'set_expression',
+                        arguments: '{"expression":"4OAO"}',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        ])
+      )
+      .mockResolvedValueOnce(
+        makeSseResponse([
+          JSON.stringify({
+            choices: [{ delta: { content: '哼，收到白飯了啦！' } }],
+          }),
+        ])
+      )
+
+    const origFetch = globalThis.fetch
+    globalThis.fetch = fetchMock
+    try {
+      let text = ''
+      let expr = ''
+      await streamFishReply({
+        settings: state.settings,
+        personality: state.personality,
+        vitals: state.vitals,
+        memories: [],
+        nicknames: [],
+        messages: [{ id: 'u1', role: 'user', content: '餵你白飯', createdAt: Date.now() }],
+        signal: new AbortController().signal,
+        onChunk: (d) => {
+          text += d
+        },
+        tools: {
+          onExpression: (e) => {
+            expr = e
+          },
+        },
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(expr).toBe('4OAO')
+      expect(text).toBe('哼，收到白飯了啦！')
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
+
+  it('completes a second round after Claude tool_use so replies and tools both succeed', async () => {
+    const state = createInitialState()
+    state.settings.activeProvider = 'claude'
+    state.settings.providers.claude.apiKey = 'sk-ant-test'
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        makeSseResponse([
+          JSON.stringify({
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'tool_use', id: 'toolu_1', name: 'remember_about_user' },
+          }),
+          JSON.stringify({
+            type: 'content_block_delta',
+            index: 0,
+            delta: {
+              type: 'input_json_delta',
+              partial_json: '{"content":"愛喝無糖紅茶","category":"preference"}',
+            },
+          }),
+        ])
+      )
+      .mockResolvedValueOnce(
+        makeSseResponse([
+          JSON.stringify({
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text: '本鯨記在小本本裡了！' },
+          }),
+        ])
+      )
+
+    const origFetch = globalThis.fetch
+    globalThis.fetch = fetchMock
+    try {
+      let text = ''
+      const remembered: string[] = []
+      const usages: number[] = []
+      await streamFishReply({
+        settings: state.settings,
+        personality: state.personality,
+        vitals: state.vitals,
+        memories: [],
+        nicknames: [],
+        messages: [{ id: 'u1', role: 'user', content: '我愛喝無糖紅茶', createdAt: Date.now() }],
+        signal: new AbortController().signal,
+        onChunk: (d) => {
+          text += d
+        },
+        onUsage: (u) => {
+          usages.push(u.totalTokens)
+        },
+        tools: {
+          onRemember: ({ content }) => remembered.push(content),
+        },
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(remembered).toEqual(['愛喝無糖紅茶'])
+      expect(text).toBe('本鯨記在小本本裡了！')
+      expect(usages).toEqual([])
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
+
+  it('reports real token usage metadata from Gemini SSE chunks', async () => {
+    const state = createInitialState()
+    state.settings.activeProvider = 'gemini'
+    state.settings.providers.gemini.apiKey = 'AIza-test'
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      makeSseResponse([
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '吃飽了！' }] } }],
+          usageMetadata: {
+            promptTokenCount: 320,
+            candidatesTokenCount: 45,
+            totalTokenCount: 365,
+          },
+        }),
+      ])
+    )
+
+    const origFetch = globalThis.fetch
+    globalThis.fetch = fetchMock
+    try {
+      let totalReported = 0
+      await streamFishReply({
+        settings: state.settings,
+        personality: state.personality,
+        vitals: state.vitals,
+        memories: [],
+        nicknames: [],
+        messages: [{ id: 'u1', role: 'user', content: '吃飯沒', createdAt: Date.now() }],
+        signal: new AbortController().signal,
+        onChunk: () => {},
+        onUsage: (u) => {
+          totalReported += u.totalTokens
+        },
+      })
+      expect(totalReported).toBe(365)
+    } finally {
+      globalThis.fetch = origFetch
+    }
   })
 })

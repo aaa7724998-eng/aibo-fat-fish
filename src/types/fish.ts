@@ -37,6 +37,7 @@ export interface AppSettings {
   live2dEnabled: boolean
   showInnerOsByDefault: boolean
   notificationsEnabled: boolean
+  backgroundMemoryExtraction: boolean
 }
 
 export type ExpressionId =
@@ -317,4 +318,5 @@ export interface AppPersistedState {
   messages: ChatMessage[]
   moments: MomentPost[]
   activeExpression: ExpressionId
+  activeSnapshotId?: string
 }

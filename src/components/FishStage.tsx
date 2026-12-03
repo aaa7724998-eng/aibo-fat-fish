@@ -23,6 +23,7 @@ interface FishStageProps {
   vitals: FishVitals
   bubbleText: string
   isSpeaking: boolean
+  paused?: boolean
   stageMode: StageMode
   currentActivityLabel?: string
   onOpenLifeSchedule?: () => void
@@ -40,6 +41,7 @@ interface PixiGlobal {
     view: HTMLCanvasElement
     stage: { addChild: (child: unknown) => void }
     renderer: { resize: (w: number, h: number) => void }
+    ticker?: { maxFPS: number; stop: () => void; start: () => void }
     destroy: (removeView?: boolean, stageOptions?: boolean) => void
   }
   live2d?: {
@@ -72,6 +74,10 @@ type Live2DModelInstance = Awaited<
   ReturnType<NonNullable<PixiGlobal['live2d']>['Live2DModel']['from']>
 >
 
+function computePlumpX(weightKg: number): number {
+  return 1 + Math.min(0.1, Math.max(0, (weightKg - 38) * 0.0024))
+}
+
 function getBackdropTimeKey(): 'day' | 'sunset' | 'night' {
   const h = new Date().getHours()
   if (h >= 16 && h < 19) return 'sunset'
@@ -86,6 +92,7 @@ export function FishStage({
   vitals,
   bubbleText,
   isSpeaking,
+  paused = false,
   stageMode,
   currentActivityLabel,
   onOpenLifeSchedule,
@@ -100,6 +107,10 @@ export function FishStage({
   const hostRef = useRef<HTMLDivElement>(null)
   const stageWrapRef = useRef<HTMLDivElement>(null)
   const modelRef = useRef<Live2DModelInstance | null>(null)
+  const pixiAppRef = useRef<InstanceType<PixiGlobal['Application']> | null>(null)
+  const baseScaleRef = useRef<number>(0)
+  const weightKgRef = useRef<number>(vitals.weightKg)
+  const pausedRef = useRef<boolean>(paused)
   const gazeTargetRef = useRef({ x: 0, y: 0 })
   const gazeCurrentRef = useRef({ x: 0, y: 0 })
   const longPressTimerRef = useRef<number | null>(null)
@@ -114,6 +125,25 @@ export function FishStage({
 
   const weightStage = getWeightStage(vitals.weightKg)
   const collapsed = stageMode === 'collapsed'
+
+  useEffect(() => {
+    pausedRef.current = paused
+    const ticker = pixiAppRef.current?.ticker
+    if (!ticker) return
+    if (paused || document.hidden) {
+      ticker.stop()
+    } else {
+      ticker.start()
+    }
+  }, [paused, modelStatus])
+
+  useEffect(() => {
+    weightKgRef.current = vitals.weightKg
+    const model = modelRef.current
+    const baseScale = baseScaleRef.current
+    if (!model || baseScale <= 0) return
+    model.scale.set(baseScale * computePlumpX(vitals.weightKg), baseScale)
+  }, [vitals.weightKg, modelStatus])
 
   useEffect(() => {
     if (!bubbleText) return
@@ -138,6 +168,15 @@ export function FishStage({
         if (cancelled) return null
       }
       return null
+    }
+
+    const handleVisibility = () => {
+      if (!pixiApp?.ticker) return
+      if (document.hidden || pausedRef.current) {
+        pixiApp.ticker.stop()
+      } else {
+        pixiApp.ticker.start()
+      }
     }
 
     const init = async () => {
@@ -165,6 +204,13 @@ export function FishStage({
           width,
           height,
         })
+        pixiAppRef.current = pixiApp
+        if (pixiApp.ticker) {
+          pixiApp.ticker.maxFPS = 30
+          if (pausedRef.current || document.hidden) {
+            pixiApp.ticker.stop()
+          }
+        }
 
         host.innerHTML = ''
         host.appendChild(pixiApp.view)
@@ -197,8 +243,9 @@ export function FishStage({
           const scaleByH = (h * (isCompact ? 1.72 : 1.18)) / baseH
           const scaleByW = (w * 0.96) / baseW
           const scale = Math.max(0.05, Math.min(scaleByH, scaleByW))
+          baseScaleRef.current = scale
 
-          const plumpX = 1 + Math.min(0.1, Math.max(0, (vitals.weightKg - 38) * 0.0024))
+          const plumpX = computePlumpX(weightKgRef.current)
           modelRef.current.scale.set(scale * plumpX, scale)
           modelRef.current.x = w * 0.5
           modelRef.current.y = isCompact ? h * 0.74 : h * 0.58
@@ -207,25 +254,29 @@ export function FishStage({
         fitModel()
         resizeObserver = new ResizeObserver(fitModel)
         resizeObserver.observe(host)
+        document.addEventListener('visibilitychange', handleVisibility)
 
         const tickGaze = () => {
           if (cancelled) return
-          const core = modelRef.current?.internalModel?.coreModel
-          if (core) {
-            const cur = gazeCurrentRef.current
-            const tgt = gazeTargetRef.current
-            cur.x += (tgt.x - cur.x) * 0.09
-            cur.y += (tgt.y - cur.y) * 0.09
-            core.setParameterValueById('ParamEyeBallX', cur.x)
-            core.setParameterValueById('ParamEyeBallY', cur.y)
-            core.setParameterValueById('ParamAngleX', cur.x * 22)
-            core.setParameterValueById('ParamAngleY', cur.y * 18)
+          if (!document.hidden && !pausedRef.current) {
+            const core = modelRef.current?.internalModel?.coreModel
+            if (core) {
+              const cur = gazeCurrentRef.current
+              const tgt = gazeTargetRef.current
+              cur.x += (tgt.x - cur.x) * 0.09
+              cur.y += (tgt.y - cur.y) * 0.09
+              core.setParameterValueById('ParamEyeBallX', cur.x)
+              core.setParameterValueById('ParamEyeBallY', cur.y)
+              core.setParameterValueById('ParamAngleX', cur.x * 22)
+              core.setParameterValueById('ParamAngleY', cur.y * 18)
+            }
           }
           rafId = requestAnimationFrame(tickGaze)
         }
         tickGaze()
 
         idleTimer = window.setInterval(() => {
+          if (document.hidden || pausedRef.current) return
           gazeTargetRef.current = {
             x: (Math.random() - 0.5) * 0.7,
             y: (Math.random() - 0.5) * 0.4,
@@ -244,7 +295,10 @@ export function FishStage({
       cancelled = true
       cancelAnimationFrame(rafId)
       window.clearInterval(idleTimer)
+      document.removeEventListener('visibilitychange', handleVisibility)
       resizeObserver?.disconnect()
+      baseScaleRef.current = 0
+      pixiAppRef.current = null
       if (modelRef.current) {
         try {
           modelRef.current.destroy()
@@ -261,7 +315,7 @@ export function FishStage({
         }
       }
     }
-  }, [live2dEnabled, collapsed, vitals.weightKg])
+  }, [live2dEnabled, collapsed])
 
   useEffect(() => {
     const model = modelRef.current

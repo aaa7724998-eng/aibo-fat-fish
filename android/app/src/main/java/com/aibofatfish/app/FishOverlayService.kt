@@ -60,6 +60,8 @@ class FishOverlayService : Service() {
         const val PREF_OVERLAY_MODE = "overlayMode"      // "live2d" | "orb"
         const val PREF_OVERLAY_SIZE = "overlaySize"      // "small" | "medium" | "large"
         const val PREF_OVERLAY_ALPHA = "overlayAlpha"    // 100 | 72
+        const val PREF_PENDING_RICE = "pendingOverlayRiceBowls"
+        const val PREF_PENDING_PETS = "pendingOverlayPetCount"
 
         private const val FG_CHANNEL_ID = "aibo_overlay_service_channel"
         private const val FG_NOTIF_ID = 8801
@@ -207,6 +209,22 @@ class FishOverlayService : Service() {
             .putString(PREF_OVERLAY_SIZE, sizePreset)
             .putInt(PREF_OVERLAY_ALPHA, alphaPercent)
             .apply()
+    }
+
+    private fun recordPendingOverlayAction(riceDelta: Int, petDelta: Int) {
+        val prefs = getSharedPreferences(FishBackgroundWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val nextRice = prefs.getInt(PREF_PENDING_RICE, 0) + riceDelta
+        val nextPets = prefs.getInt(PREF_PENDING_PETS, 0) + petDelta
+        val editor = prefs.edit()
+            .putInt(PREF_PENDING_RICE, nextRice)
+            .putInt(PREF_PENDING_PETS, nextPets)
+        if (riceDelta > 0) {
+            val curWeight = prefs.getString("weightKg", "38.0")?.toDoubleOrNull() ?: 38.0
+            val previewWeight = (curWeight + riceDelta * 0.25).coerceAtMost(140.0)
+            editor.putString("weightKg", String.format(java.util.Locale.US, "%.1f", previewWeight))
+        }
+        editor.apply()
+        refreshPopupControls()
     }
 
     private fun currentPetDimensionsPx(): Pair<Int, Int> {
@@ -413,6 +431,7 @@ class FishOverlayService : Service() {
                 snapPetToEdge(animate = true)
             }
             triggerLive2d("pet")
+            recordPendingOverlayAction(riceDelta = 0, petDelta = 1)
             showPopup("呼嚕嚕～別在別的 App 上面一直摸本鯨的頭啦 💗", showActions = false, autoHideMs = 4200)
         }
 
@@ -624,7 +643,8 @@ class FishOverlayService : Service() {
         })
         row1.addView(makeActionButton("🍚 隔空餵飯", "#F59E0B", "#FFFFFF") {
             triggerLive2d("feed")
-            showPopup("隔空啊姆啊姆 🍚 才沒有變胖啦！記得點進 App 記帳喔～", showActions = false, autoHideMs = 4000)
+            recordPendingOverlayAction(riceDelta = 1, petDelta = 0)
+            showPopup("隔空啊姆啊姆 🍚 已記下 +1 碗白飯，打開 App 會自動同步入帳喔！", showActions = false, autoHideMs = 4200)
         })
         panel.addView(row1)
 

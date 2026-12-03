@@ -305,8 +305,8 @@ export function MemoryView({
           <h2 className="card-title">💾 匯出與跨裝置備份</h2>
         </div>
         <p className="card-desc">
-          純前端本機隱私儲存。換手機或想保存養成進度時，可一鍵匯出完整 JSON 或 Obsidian{' '}
-          <code>MEMORY.md</code>。
+          純前端本機隱私儲存。換手機或想保存養成進度時，可一鍵匯出完整 JSON（自動移除 API Key
+          保護隱私，還原時會保留本機既有金鑰）或 Obsidian <code>MEMORY.md</code>。
         </p>
         <div className="chip-row">
           <button type="button" className="btn sm" onClick={onExportMarkdown}>

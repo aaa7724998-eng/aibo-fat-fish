@@ -7,6 +7,7 @@ export interface UpdateCheckResult {
   latestVersionCode: number
   latestVersionName: string
   apkUrl: string
+  sha256?: string
   notes: string
   publishedAt: string
 }
@@ -22,6 +23,7 @@ interface FishUpdaterPluginInterface {
   checkForUpdate: (opts?: { metaUrl?: string }) => Promise<UpdateCheckResult>
   downloadAndInstall: (opts: {
     apkUrl: string
+    expectedSha256?: string
   }) => Promise<{ needsInstallPermission: boolean; started: boolean }>
   addListener: (
     eventName: 'downloadProgress',
@@ -58,7 +60,8 @@ export async function checkAppUpdate(): Promise<UpdateCheckResult | null> {
 
 export async function downloadAndInstallUpdate(
   apkUrl: string,
-  onProgress?: (ev: DownloadProgressEvent) => void
+  onProgress?: (ev: DownloadProgressEvent) => void,
+  expectedSha256?: string
 ): Promise<{ needsInstallPermission: boolean; started: boolean }> {
   if (!Capacitor.isNativePlatform()) {
     throw new Error('網頁版重新整理即可自動取得最新版本！')
@@ -68,7 +71,7 @@ export async function downloadAndInstallUpdate(
     handle = await FishUpdater.addListener('downloadProgress', onProgress)
   }
   try {
-    return await FishUpdater.downloadAndInstall({ apkUrl })
+    return await FishUpdater.downloadAndInstall({ apkUrl, expectedSha256 })
   } finally {
     if (handle) {
       await handle.remove()

@@ -1,0 +1,188 @@
+import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect, useState } from 'react'
+import {
+  consumePendingOverlayActions,
+  syncNativeBackgroundConfig,
+} from '../services/backgroundBridge'
+import {
+  decayVitals,
+  deriveMoodLabel,
+  feedTokensAndUpdateVitals,
+} from '../services/fishEngine'
+import { recordRealArtifact, tickFishLife } from '../services/lifeEngine'
+import { syncNativeStatusBar } from '../services/nativeBridge'
+import {
+  mapHobbyToArtifactKind,
+  runRealEntertainmentByKind,
+} from '../services/realEntertainment'
+import {
+  loadPersistedState,
+  savePersistedState,
+} from '../services/storage'
+import type { AppPersistedState } from '../types/fish'
+
+interface UseFishPersistenceParams {
+  state: AppPersistedState
+  setState: Dispatch<SetStateAction<AppPersistedState>>
+  stateRef: MutableRefObject<AppPersistedState>
+  showToast: (text: string) => void
+}
+
+export function useFishPersistence({
+  state,
+  setState,
+  stateRef,
+  showToast,
+}: UseFishPersistenceParams) {
+  const [hydrated, setHydrated] = useState(false)
+
+  useEffect(() => {
+    stateRef.current = state
+  }, [state, stateRef])
+
+  // Load persisted IndexedDB/localStorage state on boot
+  useEffect(() => {
+    let active = true
+    void loadPersistedState().then((loaded) => {
+      if (!active) return
+      const ticked = tickFishLife(loaded.life, loaded.personality, new Date())
+      setState({
+        ...loaded,
+        vitals: decayVitals(loaded.vitals),
+        life: ticked.life,
+      })
+      setHydrated(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [setState])
+
+  // Sync pending desktop pet overlay interactions (remote rice feeding & petting) back into vitals
+  useEffect(() => {
+    if (!hydrated) return
+    const syncOverlayActions = () => {
+      void consumePendingOverlayActions().then(({ riceBowls, petCount }) => {
+        if (riceBowls <= 0 && petCount <= 0) return
+        setState((prev) => {
+          let nextVitals = prev.vitals
+          if (riceBowls > 0) {
+            nextVitals = feedTokensAndUpdateVitals(nextVitals, 0, {
+              manualRiceBowls: riceBowls,
+              userText: '桌寵隔空餵飯',
+            })
+          }
+          if (petCount > 0) {
+            const boostedMood = Number(Math.min(1, nextVitals.mood + petCount * 0.1).toFixed(2))
+            nextVitals = {
+              ...nextVitals,
+              mood: boostedMood,
+              moodLabel: deriveMoodLabel(nextVitals.fullness, boostedMood),
+              lastActiveAt: Date.now(),
+            }
+          }
+          return {
+            ...prev,
+            vitals: nextVitals,
+          }
+        })
+        const parts: string[] = []
+        if (riceBowls > 0) parts.push(`+${riceBowls} 碗白飯`)
+        if (petCount > 0) parts.push(`摸頭 ${petCount} 次`)
+        showToast(`🫧 已同步桌面桌寵互動：${parts.join('、')}！`)
+      })
+    }
+
+    syncOverlayActions()
+    const onVisible = () => {
+      if (!document.hidden) syncOverlayActions()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', syncOverlayActions)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', syncOverlayActions)
+    }
+  }, [hydrated, setState, showToast])
+
+  // Autonomous daily schedule & hobby clock ticker (runs every 60s)
+  useEffect(() => {
+    if (!hydrated) return
+    const runTick = () => {
+      const snap = stateRef.current
+      const res = tickFishLife(snap.life, snap.personality, new Date())
+      if (res.life !== snap.life) {
+        setState((prev) => ({
+          ...prev,
+          life: res.life,
+        }))
+        if (res.leveledUp.length > 0) {
+          const h = res.leveledUp[0]
+          showToast(`🎉 ${h.emoji} ${h.name} 熟練度升級到 Lv.${h.level} 啦！`)
+        } else if (res.didRollover) {
+          showToast(`📅 ${snap.personality.fishName} 已經排好今天的新行程表囉！`)
+        }
+
+        // Autonomously fetch a real-world artifact for the latest newly completed hobby block!
+        const hobbyBlock = res.newlyCompleted.find((b) => Boolean(b.hobbyId))
+        if (hobbyBlock) {
+          const hobby = res.life.hobbies.find((h) => h.id === hobbyBlock.hobbyId)
+          const kind = mapHobbyToArtifactKind(hobby)
+          void runRealEntertainmentByKind(kind, {
+            settings: snap.settings,
+            personality: snap.personality,
+            vitals: snap.vitals,
+            memories: snap.memories,
+            nicknames: snap.nicknames,
+            fishBestGameScore: res.life.fishBestGameScore,
+          })
+            .then((artifact) => {
+              setState((prev) => ({
+                ...prev,
+                life: recordRealArtifact(prev.life, artifact, new Date()).life,
+              }))
+            })
+            .catch(() => {
+              // silent offline fallback
+            })
+        }
+      }
+    }
+    const timer = window.setInterval(runTick, 60_000)
+    return () => window.clearInterval(timer)
+  }, [hydrated, setState, showToast, stateRef])
+
+  // Debounced auto-save after hydration (+ sync native Android background worker config)
+  useEffect(() => {
+    if (!hydrated) return
+    const timer = window.setTimeout(() => {
+      void savePersistedState(state)
+      void syncNativeBackgroundConfig(state)
+    }, 280)
+    return () => window.clearTimeout(timer)
+  }, [state, hydrated])
+
+  // Theme resolver + native Android StatusBar sync
+  useEffect(() => {
+    const mode = state.settings.theme
+    const apply = () => {
+      const dark =
+        mode === 'dark' ||
+        (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      void syncNativeStatusBar(dark)
+    }
+    apply()
+    if (mode === 'system') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)')
+      mq.addEventListener('change', apply)
+      return () => mq.removeEventListener('change', apply)
+    }
+  }, [state.settings.theme])
+
+  return {
+    state,
+    setState,
+    stateRef,
+    hydrated,
+  }
+}
