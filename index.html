@@ -25,10 +25,10 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <!-- Live2D Runtime (deferred so first paint stays instant) -->
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/6.5.10/browser/pixi.min.js"></script>
-    <script defer src="https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0-beta.2/dist/cubism4.min.js"></script>
+    <!-- Live2D Runtime bundled locally for instant offline startup -->
+    <script defer src="./vendor/pixi.min.js"></script>
+    <script defer src="./vendor/live2dcubismcore.min.js"></script>
+    <script defer src="./vendor/cubism4.min.js"></script>
   </head>
   <body>
     <div id="root"></div>

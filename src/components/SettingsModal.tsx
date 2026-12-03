@@ -460,7 +460,7 @@ export function SettingsModal({
             </strong>
 
             <div style={{ fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-              <strong>🫧 手機懸浮球桌寵</strong>：滑其他 App 時，Aibo 會縮成圓球浮在螢幕邊邊偶爾冒泡吐槽，點開就能馬上聊天！
+              <strong>✨ 動態 Live2D 立繪桌寵</strong>：滑其他 App 時，去背透明的 Aibo Live2D 會直接站在螢幕邊邊眨眼、看四周、被戳變表情、長按摸頭，也能隨時一鍵切回省電圓球！
             </div>
 
             <div className="chip-row">
