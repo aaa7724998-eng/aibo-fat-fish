@@ -7,6 +7,7 @@ import type {
   MemoryItem,
   NicknameRecord,
   PersonalityConfig,
+  PomodoroState,
   SleepSession,
   WeatherState,
 } from '../types/fish'
@@ -15,6 +16,7 @@ import { summarizeSleepForPrompt } from './healthConnect'
 import { summarizeHydrationForPrompt } from './hydrationService'
 import { summarizeLifeForPrompt } from './lifeEngine'
 import { buildTurnMotivationBrief } from './motivationEngine'
+import { summarizePomodoroForPrompt } from './pomodoroService'
 import { summarizeWeatherForPrompt } from './weatherService'
 import { summarizeWishesForPrompt } from './wishEngine'
 
@@ -86,6 +88,7 @@ export function buildFishSystemPrompt(params: {
   life?: FishLifeState
   weather?: WeatherState
   hydration?: HydrationState
+  pomodoro?: PomodoroState
   wishes?: FishWish[]
   recentMessages?: ChatMessage[]
   allowTools?: boolean
@@ -101,6 +104,7 @@ export function buildFishSystemPrompt(params: {
     life,
     weather,
     hydration,
+    pomodoro,
     wishes = [],
     recentMessages,
     allowTools = true,
@@ -172,6 +176,10 @@ export function buildFishSystemPrompt(params: {
       hydration!.todayMl < hydration!.goalMl * 0.5 &&
       hoursSinceWater >= 3)
 
+  const includePomodoro =
+    !hasTurnContext ||
+    /專注|番茄|讀書|寫程式|工作|效率|休息|摸魚|進度|打拼/.test(lastUserText)
+
   const includeSleep =
     !hasTurnContext || /睡|熬夜|失眠|累|早安|晚安|起床|精神|黑眼圈|午休/.test(lastUserText)
 
@@ -182,6 +190,7 @@ export function buildFishSystemPrompt(params: {
   const lifeSummary = includeLife ? summarizeLifeForPrompt(life, now, activeCallsign) : ''
   const weatherSummary = includeWeather ? summarizeWeatherForPrompt(weather) : ''
   const hydrationSummary = includeHydration ? summarizeHydrationForPrompt(hydration) : ''
+  const pomodoroSummary = includePomodoro ? summarizePomodoroForPrompt(pomodoro) : ''
   const wishSummary = includeWishes ? summarizeWishesForPrompt(wishes, activeCallsign) : ''
 
   const effectiveCore =
@@ -256,6 +265,10 @@ export function buildFishSystemPrompt(params: {
     ? `\n【使用者的今日喝水進度】\n${hydrationSummary}`
     : ''
 
+  const pomodoroBlock = pomodoroSummary
+    ? `\n【使用者的今日番茄鐘專注紀錄】\n${pomodoroSummary}`
+    : ''
+
   const lifeBlock = lifeSummary
     ? `\n【你有自己的自主生活與今日行程表】\n${lifeSummary}`
     : ''
@@ -274,7 +287,7 @@ export function buildFishSystemPrompt(params: {
 ${motivationBrief.promptBlock}
 
 【背景狀態參考】
-- 時間：${time.full}（${time.vibe}）｜關係階段：${rel.label}｜常叫對方：「${activeCallsign}」${vitalsLine}${sleepBlock}${weatherBlock}${hydrationBlock}${lifeBlock}${wishBlock}
+- 時間：${time.full}（${time.vibe}）｜關係階段：${rel.label}｜常叫對方：「${activeCallsign}」${vitalsLine}${sleepBlock}${weatherBlock}${hydrationBlock}${pomodoroBlock}${lifeBlock}${wishBlock}
 
 【你的性格參數】
 ${buildPersonalityDirectives(personality, { includeFoodTrait: includeVitals })}

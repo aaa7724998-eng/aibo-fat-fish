@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.FileProvider
 import androidx.work.Constraints
 import androidx.work.Data
@@ -26,6 +28,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.LocalDateTime
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 @CapacitorPlugin(name = "FishBackground")
@@ -33,6 +36,11 @@ class FishBackgroundPlugin : Plugin() {
 
     private val workMorning = "aibo_bg_ai_morning"
     private val workNight = "aibo_bg_ai_night"
+
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady: Boolean = false
+    private var pendingTtsSpeech: Triple<String, Float, Float>? = null
 
     @PluginMethod
     fun getStatus(call: PluginCall) {
@@ -319,6 +327,123 @@ class FishBackgroundPlugin : Plugin() {
         } catch (e: Exception) {
             call.reject("匯出檔案失敗：${e.message}")
         }
+    }
+
+    private fun ensureTts() {
+        if (tts != null) return
+        try {
+            val engine = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val instance = tts ?: return@TextToSpeech
+                    val candidates = listOf(
+                        Locale.TAIWAN,
+                        Locale.TRADITIONAL_CHINESE,
+                        Locale.CHINESE
+                    )
+                    for (loc in candidates) {
+                        val res = instance.setLanguage(loc)
+                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                            break
+                        }
+                    }
+                    instance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            notifyListeners("ttsState", JSObject().put("speaking", true))
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            notifyListeners("ttsState", JSObject().put("speaking", false))
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            notifyListeners("ttsState", JSObject().put("speaking", false))
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            notifyListeners("ttsState", JSObject().put("speaking", false))
+                        }
+                    })
+                    ttsReady = true
+                    val queued = pendingTtsSpeech
+                    pendingTtsSpeech = null
+                    if (queued != null) {
+                        performSpeak(instance, queued.first, queued.second, queued.third)
+                    }
+                } else {
+                    ttsReady = false
+                    pendingTtsSpeech = null
+                    notifyListeners("ttsState", JSObject().put("speaking", false))
+                }
+            }
+            tts = engine
+        } catch (_: Exception) {
+            ttsReady = false
+            pendingTtsSpeech = null
+        }
+    }
+
+    private fun performSpeak(engine: TextToSpeech, text: String, rate: Float, pitch: Float) {
+        try {
+            engine.setSpeechRate(rate.coerceIn(0.75f, 1.5f))
+            engine.setPitch(pitch.coerceIn(0.75f, 1.5f))
+            val utteranceId = "aibo_tts_${System.currentTimeMillis()}"
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        } catch (_: Exception) {
+            notifyListeners("ttsState", JSObject().put("speaking", false))
+        }
+    }
+
+    @PluginMethod
+    fun speakTts(call: PluginCall) {
+        val text = (call.getString("text") ?: "").trim()
+        if (text.isEmpty()) {
+            call.resolve(JSObject().put("ok", false))
+            return
+        }
+        val rate = call.getFloat("rate", 1.06f) ?: 1.06f
+        val pitch = call.getFloat("pitch", 1.12f) ?: 1.12f
+
+        if (!ttsReady) {
+            pendingTtsSpeech = Triple(text, rate, pitch)
+        }
+        ensureTts()
+        val instance = tts
+        if (instance == null) {
+            pendingTtsSpeech = null
+            call.resolve(JSObject().put("ok", false))
+            return
+        }
+        if (ttsReady) {
+            pendingTtsSpeech = null
+            performSpeak(instance, text, rate, pitch)
+        }
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun stopTts(call: PluginCall) {
+        pendingTtsSpeech = null
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+            // ignore
+        }
+        notifyListeners("ttsState", JSObject().put("speaking", false))
+        call.resolve(JSObject().put("stopped", true))
+    }
+
+    override fun handleOnDestroy() {
+        pendingTtsSpeech = null
+        ttsReady = false
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+            // ignore
+        }
+        tts = null
+        super.handleOnDestroy()
     }
 
     private fun millisUntilHour(targetHour: Int, targetMinute: Int): Long {

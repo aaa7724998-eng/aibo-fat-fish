@@ -8,6 +8,8 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -23,10 +25,14 @@ interface ChatViewProps {
   hasApiKey: boolean
   memoryCount: number
   showInnerOsByDefault: boolean
+  ttsEnabled?: boolean
+  speakingMessageId?: string | null
   stageMode: 'hero' | 'compact' | 'collapsed'
   onToggleDrawer: () => void
   onSend: (text: string, images: ChatImage[]) => void
   onStop: () => void
+  onSpeakMessage?: (messageId: string, text: string) => void
+  onStopSpeech?: () => void
   onFeedback: (messageId: string, rating: FeedbackRating, tag?: string) => void
   onClearChat: () => void
   onOpenSettings: () => void
@@ -74,10 +80,14 @@ export function ChatView({
   hasApiKey,
   memoryCount,
   showInnerOsByDefault,
+  ttsEnabled = true,
+  speakingMessageId = null,
   stageMode,
   onToggleDrawer,
   onSend,
   onStop,
+  onSpeakMessage,
+  onStopSpeech,
   onFeedback,
   onClearChat,
   onOpenSettings,
@@ -267,6 +277,30 @@ export function ChatView({
                   {msg.tokensUsed ? <span>🍚 +{msg.tokensUsed} tok</span> : null}
                   {msg.role === 'assistant' && !msg.isStreaming && !msg.isError && (
                     <>
+                      {ttsEnabled && msg.content.trim() && onSpeakMessage && (
+                        <button
+                          type="button"
+                          className={`fb-btn ${speakingMessageId === msg.id ? 'active-up' : ''}`}
+                          onClick={() => {
+                            if (speakingMessageId === msg.id) {
+                              onStopSpeech?.()
+                            } else {
+                              onSpeakMessage(msg.id, msg.content)
+                            }
+                          }}
+                          title={speakingMessageId === msg.id ? '停止語音朗讀' : '讓大肥魚開口唸這句'}
+                        >
+                          {speakingMessageId === msg.id ? (
+                            <>
+                              <VolumeX size={11} /> 停止
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 size={11} /> 朗讀
+                            </>
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={`fb-btn ${msg.feedback?.rating === 'up' ? 'active-up' : ''}`}

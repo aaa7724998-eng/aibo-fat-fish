@@ -11,6 +11,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatView } from './components/ChatView'
 import { FishStage, type StageMode } from './components/FishStage'
+import type { PomodoroPhase } from './components/PomodoroModal'
 import { getActiveModelId, hasActiveApiKey, PROVIDERS } from './config/providers'
 import { useAppUpdater } from './hooks/useAppUpdater'
 import { useFishPersistence } from './hooks/useFishPersistence'
@@ -61,6 +62,12 @@ import {
   reinforceRecalledMemories,
   toggleMemoryTier,
 } from './services/hippocampusMemory'
+import {
+  formatCountdownMMSS,
+  getPomodoroFishComment,
+  playPomodoroChime,
+  recordPomodoroSession,
+} from './services/pomodoroService'
 import { buildFishSystemPrompt } from './services/promptBuilder'
 import {
   runRealEntertainmentByKind,
@@ -73,6 +80,12 @@ import {
   parseImportedBackup,
   serializeBackupForExport,
 } from './services/storage'
+import {
+  isTtsSupported,
+  speakFishText,
+  stopFishSpeech,
+  subscribeLipSync,
+} from './services/ttsService'
 import { embedText, getAvailableEmbeddingProvider } from './services/vectorMemory'
 import {
   fetchPhoneWeather,
@@ -134,6 +147,9 @@ const WeatherModal = lazy(() =>
 const HydrationModal = lazy(() =>
   import('./components/HydrationModal').then((m) => ({ default: m.HydrationModal }))
 )
+const PomodoroModal = lazy(() =>
+  import('./components/PomodoroModal').then((m) => ({ default: m.PomodoroModal }))
+)
 
 async function copyTextWithFallback(text: string): Promise<void> {
   try {
@@ -157,6 +173,14 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [weatherModalOpen, setWeatherModalOpen] = useState(false)
   const [hydrationModalOpen, setHydrationModalOpen] = useState(false)
+  const [pomoModalOpen, setPomoModalOpen] = useState(false)
+  const [pomoPhase, setPomoPhase] = useState<PomodoroPhase>('idle')
+  const [pomoSecondsLeft, setPomoSecondsLeft] = useState(25 * 60)
+  const [pomoTotalSeconds, setPomoTotalSeconds] = useState(25 * 60)
+  const [pomoTask, setPomoTask] = useState('專心工作')
+  const [pomoNote, setPomoNote] = useState('')
+  const [ttsSpeaking, setTtsSpeaking] = useState(false)
+  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null)
   const [waterCheersKey, setWaterCheersKey] = useState(0)
   const [isRefreshingWeather, setIsRefreshingWeather] = useState(false)
   const [miniGameOpen, setMiniGameOpen] = useState(false)
@@ -175,6 +199,25 @@ export default function App() {
 
   const abortRef = useRef<AbortController | null>(null)
   const stateRef = useRef(state)
+  const pomoEndAtRef = useRef<number>(0)
+  const pomoTaskRef = useRef<string>(pomoTask)
+  const pomoTotalSecondsRef = useRef<number>(pomoTotalSeconds)
+
+  useEffect(() => {
+    pomoTaskRef.current = pomoTask
+  }, [pomoTask])
+
+  useEffect(() => {
+    pomoTotalSecondsRef.current = pomoTotalSeconds
+  }, [pomoTotalSeconds])
+
+  // Track global TTS speaking state and active message ID
+  useEffect(() => {
+    return subscribeLipSync((_mouth, speaking, msgId) => {
+      setTtsSpeaking(speaking)
+      setSpeakingMessageId(speaking ? msgId : null)
+    })
+  }, [])
 
   const showToast = useCallback((text: string) => {
     setToast(text)
@@ -373,6 +416,205 @@ export default function App() {
     },
     [showToast]
   )
+
+  const handleSpeakText = useCallback(
+    (text: string, messageId?: string) => {
+      const snap = stateRef.current
+      if (!snap.settings.ttsEnabled) return
+      if (!isTtsSupported()) {
+        showToast('此瀏覽器暫不支援語音朗讀，安裝 Android APK 可使用原生語音！')
+        return
+      }
+      void speakFishText(text, {
+        rate: snap.settings.ttsRate,
+        pitch: snap.settings.ttsPitch,
+        messageId,
+      }).then((ok) => {
+        if (!ok) {
+          showToast('暫時無法朗讀語音，請確認裝置已啟用中文語音引擎。')
+        }
+      })
+    },
+    [showToast]
+  )
+
+  const handleStopSpeech = useCallback(() => {
+    stopFishSpeech()
+  }, [])
+
+  const completePomodoroFocus = useCallback(
+    (completedMinutes: number) => {
+      const snap = stateRef.current
+      const safeMinutes = Math.max(1, Math.min(120, Math.round(completedMinutes)))
+      const res = recordPomodoroSession(
+        snap.pomodoro,
+        { minutes: safeMinutes, taskLabel: pomoTaskRef.current },
+        new Date()
+      )
+      playPomodoroChime('finish')
+
+      const comment = getPomodoroFishComment(
+        'finish',
+        res.entry.taskLabel,
+        safeMinutes,
+        res.pomodoro.todaySessions
+      )
+
+      setState((prev) => {
+        const fedVitals = feedTokensAndUpdateVitals(prev.vitals, 0, {
+          manualRiceBowls: 1,
+          userText: '番茄鐘專注完工慶祝白飯',
+        })
+        const boostedMood = Number(Math.min(1, fedVitals.mood + 0.14).toFixed(2))
+        return {
+          ...prev,
+          activeExpression: '4OAO',
+          vitals: {
+            ...fedVitals,
+            mood: boostedMood,
+            moodLabel: deriveMoodLabel(fedVitals.fullness, boostedMood),
+          },
+          pomodoro: res.pomodoro,
+        }
+      })
+
+      setPomoNote(comment)
+      setStageBubble(comment)
+      showToast(
+        `🎉🍅 完成「${res.entry.taskLabel}」${safeMinutes} 分鐘！獎勵 +1 碗慶功白飯（今日第 ${res.pomodoro.todaySessions} 顆）`
+      )
+      if (snap.settings.ttsEnabled && snap.settings.ttsAutoSpeak) {
+        void speakFishText(comment, {
+          rate: snap.settings.ttsRate,
+          pitch: snap.settings.ttsPitch,
+        })
+      }
+
+      const breakSec = res.pomodoro.breakPresetMin * 60
+      pomoEndAtRef.current = Date.now() + breakSec * 1000
+      setPomoTotalSeconds(breakSec)
+      setPomoSecondsLeft(breakSec)
+      setPomoPhase('break')
+    },
+    [showToast]
+  )
+
+  // Wall-clock accurate Pomodoro countdown ticker (keeps running even if modal closes or screen sleeps)
+  useEffect(() => {
+    if (pomoPhase !== 'focus' && pomoPhase !== 'break') return
+
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((pomoEndAtRef.current - Date.now()) / 1000))
+      if (remaining > 0) {
+        setPomoSecondsLeft(remaining)
+        return
+      }
+      if (pomoPhase === 'focus') {
+        const mins = Math.max(1, Math.round(pomoTotalSecondsRef.current / 60))
+        completePomodoroFocus(mins)
+      } else {
+        playPomodoroChime('break_done')
+        const snap = stateRef.current
+        const note = getPomodoroFishComment(
+          'break_done',
+          pomoTaskRef.current,
+          snap.pomodoro.breakPresetMin,
+          snap.pomodoro.todaySessions
+        )
+        setPomoNote(note)
+        setStageBubble(note)
+        showToast('🫧 休息時間到囉！準備好就能再開下一顆番茄 🍅')
+        setState((prev) => ({ ...prev, activeExpression: 'default' }))
+        const nextSec = snap.pomodoro.focusPresetMin * 60
+        setPomoTotalSeconds(nextSec)
+        setPomoSecondsLeft(nextSec)
+        setPomoPhase('idle')
+      }
+    }
+
+    tick()
+    const timer = window.setInterval(tick, 500)
+    return () => window.clearInterval(timer)
+  }, [completePomodoroFocus, pomoPhase, showToast])
+
+  const handleStartPomodoroFocus = useCallback(() => {
+    const snap = stateRef.current
+    const focusMin = snap.pomodoro.focusPresetMin
+    const totalSec = focusMin * 60
+    pomoEndAtRef.current = Date.now() + totalSec * 1000
+    setPomoTotalSeconds(totalSec)
+    setPomoSecondsLeft(totalSec)
+    setPomoPhase('focus')
+
+    const note = getPomodoroFishComment(
+      'start',
+      pomoTaskRef.current,
+      focusMin,
+      snap.pomodoro.todaySessions
+    )
+    setPomoNote(note)
+    setStageBubble(note)
+    setState((prev) => ({ ...prev, activeExpression: '1desk' }))
+    showToast(`🍅 開始 ${focusMin} 分鐘專注陪伴！${snap.personality.fishName} 已乖乖伏案就位`)
+  }, [showToast])
+
+  const handlePauseTogglePomodoro = useCallback(() => {
+    if (pomoPhase === 'focus') {
+      const remaining = Math.max(1, Math.ceil((pomoEndAtRef.current - Date.now()) / 1000))
+      setPomoSecondsLeft(remaining)
+      setPomoPhase('paused')
+    } else if (pomoPhase === 'paused') {
+      pomoEndAtRef.current = Date.now() + pomoSecondsLeft * 1000
+      setPomoPhase('focus')
+      setState((prev) => ({ ...prev, activeExpression: '1desk' }))
+    }
+  }, [pomoPhase, pomoSecondsLeft])
+
+  const handleResetPomodoro = useCallback(() => {
+    const sec = stateRef.current.pomodoro.focusPresetMin * 60
+    pomoEndAtRef.current = 0
+    setPomoTotalSeconds(sec)
+    setPomoSecondsLeft(sec)
+    setPomoPhase('idle')
+    setPomoNote('')
+    setState((prev) => ({ ...prev, activeExpression: 'default' }))
+  }, [])
+
+  const handleCompletePomodoroEarly = useCallback(() => {
+    const elapsedSec = Math.max(0, pomoTotalSecondsRef.current - pomoSecondsLeft)
+    const elapsedMin = Math.max(1, Math.round(elapsedSec / 60))
+    completePomodoroFocus(elapsedMin)
+  }, [completePomodoroFocus, pomoSecondsLeft])
+
+  const handleStartPomodoroBreak = useCallback(() => {
+    const breakSec = stateRef.current.pomodoro.breakPresetMin * 60
+    pomoEndAtRef.current = Date.now() + breakSec * 1000
+    setPomoTotalSeconds(breakSec)
+    setPomoSecondsLeft(breakSec)
+    setPomoPhase('break')
+    setPomoNote('☕ 先摸魚休息一下吧～伸個懶腰喝口水！')
+    setState((prev) => ({ ...prev, activeExpression: '3clever' }))
+  }, [])
+
+  const handleChangePomodoroFocusMin = useCallback((minutes: number) => {
+    setState((prev) => ({
+      ...prev,
+      pomodoro: {
+        ...prev.pomodoro,
+        focusPresetMin: minutes,
+      },
+    }))
+  }, [])
+
+  const handleChangePomodoroBreakMin = useCallback((minutes: number) => {
+    setState((prev) => ({
+      ...prev,
+      pomodoro: {
+        ...prev.pomodoro,
+        breakPresetMin: minutes,
+      },
+    }))
+  }, [])
 
   const addMemoryItem = useCallback(
     (content: string, category: MemoryCategory, source: 'auto' | 'tool' | 'manual') => {
@@ -806,6 +1048,7 @@ export default function App() {
           life: snap.life,
           weather: snap.weather,
           hydration: snap.hydration,
+          pomodoro: snap.pomodoro,
           wishes: snap.wishes,
           messages: historyForModel,
           signal: controller.signal,
@@ -933,8 +1176,17 @@ export default function App() {
           showToast(`📓 小本本悄悄新增了 ${toolMemoriesAdded} 條記憶`)
         }
 
-        // Quiet zero-latency background memory extraction (skipped if disabled or native tool already remembered)
         const latest = stateRef.current
+        const spokenForTts = (finalParsed.spoken || rawText.trim()).trim()
+        if (latest.settings.ttsEnabled && latest.settings.ttsAutoSpeak && spokenForTts) {
+          void speakFishText(spokenForTts, {
+            rate: latest.settings.ttsRate,
+            pitch: latest.settings.ttsPitch,
+            messageId: assistantId,
+          })
+        }
+
+        // Quiet zero-latency background memory extraction (skipped if disabled or native tool already remembered)
         if (latest.settings.backgroundMemoryExtraction && toolMemoriesAdded === 0) {
           void runBackgroundMemoryExtractor({
             settings: latest.settings,
@@ -1732,6 +1984,20 @@ export default function App() {
             weather={state.weather}
             hydration={state.hydration}
             waterCheersKey={waterCheersKey}
+            pomodoroLabel={
+              pomoPhase === 'focus'
+                ? formatCountdownMMSS(pomoSecondsLeft)
+                : pomoPhase === 'paused'
+                  ? `⏸ ${formatCountdownMMSS(pomoSecondsLeft)}`
+                  : pomoPhase === 'break'
+                    ? `休 ${formatCountdownMMSS(pomoSecondsLeft)}`
+                    : state.pomodoro.todaySessions > 0
+                      ? `${state.pomodoro.todaySessions}顆`
+                      : '專注'
+            }
+            pomodoroRunning={pomoPhase === 'focus' || pomoPhase === 'break'}
+            ttsEnabled={state.settings.ttsEnabled}
+            ttsSpeaking={ttsSpeaking}
             bubbleText={stageBubble}
             latestAssistantMessage={latestAssistantMessage}
             isSpeaking={isStreaming}
@@ -1746,6 +2012,9 @@ export default function App() {
             }}
             onOpenWeather={() => setWeatherModalOpen(true)}
             onOpenHydration={() => setHydrationModalOpen(true)}
+            onOpenPomodoro={() => setPomoModalOpen(true)}
+            onSpeakText={(txt) => handleSpeakText(txt)}
+            onStopSpeech={handleStopSpeech}
             onOpenMiniGame={() => setMiniGameOpen(true)}
             onOpenChatDrawer={() => {
               if (typeof window !== 'undefined' && window.innerWidth >= 900) {
@@ -1779,12 +2048,16 @@ export default function App() {
             hasApiKey={connected}
             memoryCount={state.memories.length}
             showInnerOsByDefault={state.settings.showInnerOsByDefault}
+            ttsEnabled={state.settings.ttsEnabled}
+            speakingMessageId={speakingMessageId}
             stageMode={stageMode}
             onToggleDrawer={() =>
               setStageMode((m) => (m === 'hero' ? 'compact' : 'hero'))
             }
             onSend={(t, imgs) => void handleSend(t, imgs)}
             onStop={handleStop}
+            onSpeakMessage={(msgId, txt) => handleSpeakText(txt, msgId)}
+            onStopSpeech={handleStopSpeech}
             onFeedback={handleFeedback}
             onClearChat={() => {
               if (window.confirm('確定清空目前聊天紀錄嗎？（小本本記憶與體重會保留）')) {
@@ -2158,6 +2431,44 @@ export default function App() {
             onUndoDrink={handleUndoWater}
             onChangeGoal={handleChangeWaterGoal}
             onClose={() => setHydrationModalOpen(false)}
+          />
+        )}
+
+        {pomoModalOpen && (
+          <PomodoroModal
+            open={pomoModalOpen}
+            fishName={state.personality.fishName}
+            pomodoro={state.pomodoro}
+            phase={pomoPhase}
+            secondsLeft={
+              pomoPhase === 'idle' ? state.pomodoro.focusPresetMin * 60 : pomoSecondsLeft
+            }
+            totalSeconds={
+              pomoPhase === 'idle' ? state.pomodoro.focusPresetMin * 60 : pomoTotalSeconds
+            }
+            taskLabel={pomoTask}
+            fishNote={pomoNote}
+            onChangeTask={setPomoTask}
+            onChangeFocusMin={handleChangePomodoroFocusMin}
+            onChangeBreakMin={handleChangePomodoroBreakMin}
+            onStartFocus={handleStartPomodoroFocus}
+            onPauseToggle={handlePauseTogglePomodoro}
+            onReset={handleResetPomodoro}
+            onCompleteEarly={handleCompletePomodoroEarly}
+            onStartBreak={handleStartPomodoroBreak}
+            onSkipBreak={handleStartPomodoroFocus}
+            onChatAboutFocus={() => {
+              const latest = state.pomodoro.logs[0]
+              setPomoModalOpen(false)
+              setActiveTab('chat')
+              void handleSend(
+                latest
+                  ? `剛跟你一起完成番茄鐘「${latest.taskLabel}」（${latest.minutes} 分鐘），今天已經累計 ${state.pomodoro.todaySessions} 顆共 ${state.pomodoro.todayMinutes} 分鐘啦！誇我一下～`
+                  : `今天已經跟你一起專注 ${state.pomodoro.todaySessions} 顆番茄鐘共 ${state.pomodoro.todayMinutes} 分鐘啦！`,
+                []
+              )
+            }}
+            onClose={() => setPomoModalOpen(false)}
           />
         )}
       </Suspense>

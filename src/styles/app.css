@@ -3996,3 +3996,183 @@
   color: #a78bfa;
 }
 
+/* =========================================================
+   🎙️ TTS Voice Button + 🍅 Pomodoro Focus Companion
+   ========================================================= */
+
+.stage-mini-pills-row {
+  max-width: 268px;
+}
+
+.pomo-stage-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(244, 63, 94, 0.42);
+  box-shadow: 0 2px 6px rgba(244, 63, 94, 0.16);
+  backdrop-filter: blur(8px);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.2s ease;
+}
+
+.pomo-stage-pill:active {
+  transform: scale(0.95);
+}
+
+.pomo-stage-pill.running {
+  background: linear-gradient(135deg, rgba(255, 241, 242, 0.96), rgba(254, 226, 226, 0.96));
+  border-color: rgba(239, 68, 68, 0.72);
+  color: #be123c;
+  animation: pomoPillPulse 2.2s ease-in-out infinite;
+}
+
+[data-theme='dark'] .pomo-stage-pill {
+  background: rgba(22, 35, 59, 0.88);
+  border-color: rgba(251, 113, 133, 0.45);
+  color: #fff1f2;
+}
+
+[data-theme='dark'] .pomo-stage-pill.running {
+  background: rgba(136, 19, 55, 0.86);
+  border-color: rgba(251, 113, 133, 0.78);
+  color: #ffe4e6;
+}
+
+@keyframes pomoPillPulse {
+  0%,
+  100% {
+    box-shadow: 0 2px 6px rgba(244, 63, 94, 0.2);
+  }
+  50% {
+    box-shadow: 0 2px 14px rgba(244, 63, 94, 0.48);
+  }
+}
+
+.pet-vn-tts-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid rgba(14, 165, 233, 0.38);
+  background: rgba(14, 165, 233, 0.12);
+  color: var(--whale);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.2s ease;
+}
+
+.pet-vn-tts-btn:active {
+  transform: scale(0.95);
+}
+
+.pet-vn-tts-btn.speaking {
+  background: var(--whale);
+  border-color: var(--whale);
+  color: #ffffff;
+}
+
+.pomo-ring-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+}
+
+.pomo-ring-wrap {
+  position: relative;
+  width: 192px;
+  height: 192px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pomo-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.pomo-ring-track {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-width: 11;
+}
+
+.pomo-ring-progress {
+  fill: none;
+  stroke: #f43f5e;
+  stroke-width: 11;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.45s ease, stroke 0.25s ease;
+}
+
+.pomo-ring-wrap.phase-break .pomo-ring-progress {
+  stroke: #10b981;
+}
+
+.pomo-ring-wrap.phase-paused .pomo-ring-progress {
+  stroke: #f59e0b;
+}
+
+.pomo-ring-readout {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  max-width: 146px;
+}
+
+.pomo-phase-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.pomo-time-big {
+  font-family: var(--font-mono);
+  font-size: 36px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--ink-primary);
+}
+
+.pomo-task-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 136px;
+}
+
+.pomo-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+

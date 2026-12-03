@@ -12,6 +12,7 @@ import type {
   MemoryItem,
   NicknameRecord,
   PersonalityConfig,
+  PomodoroState,
   SleepSession,
   WeatherState,
   WishCategory,
@@ -51,6 +52,7 @@ export interface StreamFishOptions {
   life?: FishLifeState
   weather?: WeatherState
   hydration?: HydrationState
+  pomodoro?: PomodoroState
   wishes?: FishWish[]
   messages: ChatMessage[]
   signal: AbortSignal
@@ -962,6 +964,7 @@ export async function streamFishReply(options: StreamFishOptions): Promise<void>
       life: options.life,
       weather: options.weather,
       hydration: options.hydration,
+      pomodoro: options.pomodoro,
       wishes: options.wishes,
       recentMessages: options.messages,
       allowTools: !options.disableTools,

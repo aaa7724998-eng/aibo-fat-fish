@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor, type PluginListenerHandle, registerPlugin } from '@capacitor/core'
 import { getActiveModelId } from '../config/providers'
 import type { AppPersistedState } from '../types/fish'
 import { summarizeSleepForPrompt } from './healthConnect'
@@ -58,6 +58,12 @@ interface FishBackgroundPluginInterface {
     mimeType?: string
     share?: boolean
   }) => Promise<{ savedPath: string; shared: boolean }>
+  speakTts: (opts: { text: string; rate?: number; pitch?: number }) => Promise<{ ok: boolean }>
+  stopTts: () => Promise<{ stopped: boolean }>
+  addListener: (
+    eventName: 'ttsState',
+    listenerFunc: (event: { speaking: boolean }) => void
+  ) => Promise<PluginListenerHandle>
 }
 
 const FishBackground = registerPlugin<FishBackgroundPluginInterface>('FishBackground')
@@ -252,5 +258,44 @@ export async function exportNativeOrWebTextFile(
     savedPath: `下載資料夾 / ${filename}`,
     shared: false,
     isNative: false,
+  }
+}
+
+export async function speakNativeTts(
+  text: string,
+  rate = 1.06,
+  pitch = 1.12
+): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    const res = await FishBackground.speakTts({ text, rate, pitch })
+    return Boolean(res.ok)
+  } catch {
+    return false
+  }
+}
+
+export async function stopNativeTts(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return
+  try {
+    await FishBackground.stopTts()
+  } catch {
+    // ignore
+  }
+}
+
+export async function subscribeNativeTtsState(
+  cb: (speaking: boolean) => void
+): Promise<(() => void) | null> {
+  if (!Capacitor.isNativePlatform()) return null
+  try {
+    const handle = await FishBackground.addListener('ttsState', (ev) => {
+      cb(Boolean(ev?.speaking))
+    })
+    return () => {
+      void handle.remove()
+    }
+  } catch {
+    return null
   }
 }

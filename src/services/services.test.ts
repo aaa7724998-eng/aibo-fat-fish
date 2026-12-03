@@ -320,7 +320,15 @@ describe('storage backup migration & validation', () => {
 })
 
 import { ensureHydrationToday, logWaterDrink } from './hydrationService'
+import {
+  createInitialPomodoroState,
+  ensurePomodoroToday,
+  formatCountdownMMSS,
+  recordPomodoroSession,
+  summarizePomodoroForPrompt,
+} from './pomodoroService'
 import { buildFishSystemPrompt } from './promptBuilder'
+import { prepareTextForSpeech } from './ttsService'
 import { createStarterWishes } from './wishEngine'
 
 describe('hydration streak rollover, starter wishes, and dynamic context gating', () => {
@@ -343,11 +351,13 @@ describe('hydration streak rollover, starter wishes, and dynamic context gating'
     expect(day4.streakDays).toBe(0)
   })
 
-  it('marks already-implemented hydration and weather wishes as fulfilled and keeps unbuilt wishes pending', () => {
+  it('marks implemented wishes (TTS, Pomodoro, hydration, weather) as fulfilled and keeps unbuilt wishes pending', () => {
     const starter = createStarterWishes(1_700_000_000_000)
     const pending = starter.filter((w) => w.status === 'pending')
     const fulfilled = starter.filter((w) => w.status === 'fulfilled')
     expect(pending.length).toBeGreaterThanOrEqual(2)
+    expect(fulfilled.some((w) => w.title.includes('真的聲音'))).toBe(true)
+    expect(fulfilled.some((w) => w.title.includes('番茄鐘'))).toBe(true)
     expect(fulfilled.some((w) => w.title.includes('喝了幾杯水'))).toBe(true)
     expect(fulfilled.some((w) => w.title.includes('雨傘或墨鏡'))).toBe(true)
   })
@@ -382,3 +392,77 @@ describe('hydration streak rollover, starter wishes, and dynamic context gating'
     expect(promptWithCity).toContain('即時天氣')
   })
 })
+
+describe('TTS text sanitizer and Pomodoro Focus Companion service', () => {
+  it('strips [OS] blocks, code fences, URLs, markdown, and emojis before TTS', () => {
+    const raw =
+      '[OS] 偷偷看他有沒有認真 [/OS]\n**哈囉**！看這個 [連結](https://example.com) https://test.dev 🐋🔥\n```ts\nconst x = 1\n```\n`ok` 讚啦！'
+    const clean = prepareTextForSpeech(raw)
+    expect(clean).not.toContain('偷偷看他')
+    expect(clean).not.toContain('https://')
+    expect(clean).not.toContain('**')
+    expect(clean).not.toContain('🐋')
+    expect(clean).toContain('哈囉')
+    expect(clean).toContain('連結')
+    expect(clean).toContain('程式碼片段')
+    expect(clean).toContain('ok')
+  })
+
+  it('records pomodoro sessions, tracks consecutive streakDays, and resets after skipping a day', () => {
+    const day1 = new Date('2026-12-01T14:00:00')
+    const init = createInitialPomodoroState(day1)
+    const first = recordPomodoroSession(init, { minutes: 25, taskLabel: '寫程式' }, day1)
+    expect(first.isFirstToday).toBe(true)
+    expect(first.pomodoro.todaySessions).toBe(1)
+    expect(first.pomodoro.todayMinutes).toBe(25)
+    expect(first.pomodoro.streakDays).toBe(1)
+
+    const second = recordPomodoroSession(first.pomodoro, { minutes: 45, taskLabel: '讀書' }, day1)
+    expect(second.isFirstToday).toBe(false)
+    expect(second.pomodoro.todaySessions).toBe(2)
+    expect(second.pomodoro.todayMinutes).toBe(70)
+    expect(second.pomodoro.streakDays).toBe(1)
+
+    // Consecutive day keeps streak and archives yesterday
+    const day2 = ensurePomodoroToday(second.pomodoro, new Date('2026-12-02T09:00:00'))
+    expect(day2.todaySessions).toBe(0)
+    expect(day2.streakDays).toBe(1)
+    expect(day2.history[0]).toEqual({ dateKey: '2026-12-01', sessions: 2, minutes: 70 })
+
+    const day2Session = recordPomodoroSession(day2, { minutes: 25, taskLabel: '整理筆記' }, new Date('2026-12-02T10:00:00'))
+    expect(day2Session.pomodoro.streakDays).toBe(2)
+    expect(summarizePomodoroForPrompt(day2Session.pomodoro)).toContain('連續專注 2 天')
+    expect(formatCountdownMMSS(125)).toBe('02:05')
+
+    // Skipping 2 days resets streak to 0
+    const day4 = ensurePomodoroToday(day2Session.pomodoro, new Date('2026-12-04T09:00:00'))
+    expect(day4.streakDays).toBe(0)
+  })
+
+  it('context-gates pomodoro focus stats into system prompt only on relevant turns', () => {
+    const state = createInitialState()
+    const recorded = recordPomodoroSession(state.pomodoro, { minutes: 25, taskLabel: '寫程式' })
+
+    const irrelevantPrompt = buildFishSystemPrompt({
+      personality: state.personality,
+      vitals: state.vitals,
+      memories: [],
+      nicknames: [],
+      pomodoro: recorded.pomodoro,
+      recentMessages: [{ id: 'u1', role: 'user', content: '你喜歡什麼顏色？', createdAt: Date.now() }],
+    })
+    expect(irrelevantPrompt).not.toContain('今日番茄鐘專注紀錄')
+
+    const focusPrompt = buildFishSystemPrompt({
+      personality: state.personality,
+      vitals: state.vitals,
+      memories: [],
+      nicknames: [],
+      pomodoro: recorded.pomodoro,
+      recentMessages: [{ id: 'u2', role: 'user', content: '剛跑完一顆番茄鐘好有成就感！', createdAt: Date.now() }],
+    })
+    expect(focusPrompt).toContain('今日番茄鐘專注紀錄')
+    expect(focusPrompt).toContain('寫程式')
+  })
+})
+

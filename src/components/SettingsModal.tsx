@@ -10,6 +10,7 @@ import {
   RefreshCw,
   RotateCcw,
   Smartphone,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react'
@@ -29,6 +30,7 @@ import {
   updateFloatingPetPrefs,
 } from '../services/backgroundBridge'
 import { isNativeAndroid } from '../services/nativeBridge'
+import { isTtsSupported, speakFishText, stopFishSpeech } from '../services/ttsService'
 import {
   type DownloadProgressEvent,
   getInstalledAppVersion,
@@ -536,6 +538,175 @@ export function SettingsModal({
               }
             />
           </label>
+
+          {/* TTS Voice & Live2D Lip-Sync Settings */}
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              background: 'var(--bg-subtle)',
+              border: '1.5px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 13.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Volume2 size={15} /> 🎙️ 語音朗讀與 Live2D 嘴型同步
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.ttsEnabled}
+                onChange={(e) => {
+                  if (!e.target.checked) stopFishSpeech()
+                  onChangeSettings({
+                    ...settings,
+                    ttsEnabled: e.target.checked,
+                  })
+                }}
+              />
+            </label>
+
+            {settings.ttsEnabled && (
+              <>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>
+                    每次回覆完自動開口唸出來
+                    <span
+                      style={{
+                        display: 'block',
+                        fontSize: 11,
+                        fontWeight: 400,
+                        color: 'var(--ink-muted)',
+                      }}
+                    >
+                      關閉時仍可點擊對話泡泡上的 🔊 朗讀按鈕隨時收聽
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={settings.ttsAutoSpeak}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        ttsAutoSpeak: e.target.checked,
+                      })
+                    }
+                  />
+                </label>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 12,
+                      color: 'var(--ink-secondary)',
+                    }}
+                  >
+                    <span>語速</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                      {settings.ttsRate.toFixed(2)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={1.35}
+                    step={0.02}
+                    value={settings.ttsRate}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        ttsRate: Number(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 12,
+                      color: 'var(--ink-secondary)',
+                    }}
+                  >
+                    <span>音調</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                      {settings.ttsPitch.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={1.35}
+                    step={0.02}
+                    value={settings.ttsPitch}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        ttsPitch: Number(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="chip-row">
+                  <button
+                    type="button"
+                    className="btn primary sm"
+                    onClick={() => {
+                      if (!isTtsSupported()) {
+                        onToast('此瀏覽器暫不支援語音朗讀，安裝 Android APK 即可使用原生語音！')
+                        return
+                      }
+                      void speakFishText(
+                        '哈囉！我終於能用真的聲音開口跟你說話啦，快看我的嘴巴有跟著動喔！',
+                        {
+                          rate: settings.ttsRate,
+                          pitch: settings.ttsPitch,
+                        }
+                      ).then((ok) => {
+                        if (!ok) {
+                          onToast('暫時無法播放語音，請確認裝置已安裝中文語音引擎。')
+                        }
+                      })
+                    }}
+                  >
+                    <Volume2 size={13} /> 試聽 Aibo 聲音
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => stopFishSpeech()}
+                  >
+                    ⏹ 停止試聽
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
 
           <div
             style={{

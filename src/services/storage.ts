@@ -5,6 +5,7 @@ import { createInitialVitals } from './fishEngine'
 import { normalizeMemoryItem } from './hippocampusMemory'
 import { createInitialHydrationState, ensureHydrationToday } from './hydrationService'
 import { createInitialLifeState, DEFAULT_HOBBIES } from './lifeEngine'
+import { createInitialPomodoroState, ensurePomodoroToday } from './pomodoroService'
 import { createInitialWeatherState } from './weatherService'
 import { createStarterWishes } from './wishEngine'
 
@@ -31,6 +32,7 @@ export function createInitialState(): AppPersistedState {
     life: createInitialLifeState(personality),
     weather: createInitialWeatherState(),
     hydration: createInitialHydrationState(),
+    pomodoro: createInitialPomodoroState(),
     wishes: createStarterWishes(),
     memories: [],
     nicknames: [],
@@ -114,6 +116,32 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
         })
       : createInitialHydrationState()
 
+  const rawPomo = raw.pomodoro
+  const mergedPomodoro =
+    rawPomo && typeof rawPomo === 'object'
+      ? ensurePomodoroToday({
+          dateKey:
+            typeof rawPomo.dateKey === 'string' ? rawPomo.dateKey : base.pomodoro.dateKey,
+          todayMinutes: typeof rawPomo.todayMinutes === 'number' ? rawPomo.todayMinutes : 0,
+          todaySessions: typeof rawPomo.todaySessions === 'number' ? rawPomo.todaySessions : 0,
+          totalSessions: typeof rawPomo.totalSessions === 'number' ? rawPomo.totalSessions : 0,
+          totalMinutes: typeof rawPomo.totalMinutes === 'number' ? rawPomo.totalMinutes : 0,
+          streakDays: typeof rawPomo.streakDays === 'number' ? rawPomo.streakDays : 0,
+          focusPresetMin:
+            typeof rawPomo.focusPresetMin === 'number' && rawPomo.focusPresetMin >= 5
+              ? rawPomo.focusPresetMin
+              : 25,
+          breakPresetMin:
+            typeof rawPomo.breakPresetMin === 'number' && rawPomo.breakPresetMin >= 1
+              ? rawPomo.breakPresetMin
+              : 5,
+          logs: Array.isArray(rawPomo.logs) ? rawPomo.logs : [],
+          history: Array.isArray(rawPomo.history) ? rawPomo.history : [],
+          lastCompletedAt:
+            typeof rawPomo.lastCompletedAt === 'number' ? rawPomo.lastCompletedAt : null,
+        })
+      : createInitialPomodoroState()
+
   return {
     version: CURRENT_VERSION,
     settings: {
@@ -140,6 +168,7 @@ function mergeWithDefaults(raw: Partial<AppPersistedState> | null | undefined): 
     life: mergedLife,
     weather: mergedWeather,
     hydration: mergedHydration,
+    pomodoro: mergedPomodoro,
     wishes: Array.isArray(raw.wishes) ? raw.wishes : createStarterWishes(),
     memories: Array.isArray(raw.memories)
       ? raw.memories.map((m, idx) => normalizeMemoryItem(m, idx))

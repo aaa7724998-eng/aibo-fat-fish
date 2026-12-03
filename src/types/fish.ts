@@ -38,6 +38,10 @@ export interface AppSettings {
   showInnerOsByDefault: boolean
   notificationsEnabled: boolean
   backgroundMemoryExtraction: boolean
+  ttsEnabled: boolean
+  ttsAutoSpeak: boolean
+  ttsRate: number
+  ttsPitch: number
 }
 
 export type ExpressionId =
@@ -393,6 +397,33 @@ export interface HydrationState {
   lastDrinkAt: number | null
 }
 
+export interface PomodoroLogEntry {
+  id: string
+  taskLabel: string
+  minutes: number
+  completedAt: number
+}
+
+export interface PomodoroDayHistory {
+  dateKey: string
+  sessions: number
+  minutes: number
+}
+
+export interface PomodoroState {
+  dateKey: string
+  todayMinutes: number
+  todaySessions: number
+  totalSessions: number
+  totalMinutes: number
+  streakDays: number
+  focusPresetMin: number
+  breakPresetMin: number
+  logs: PomodoroLogEntry[]
+  history: PomodoroDayHistory[]
+  lastCompletedAt: number | null
+}
+
 export type NavTab = 'chat' | 'sleep' | 'moments' | 'memory' | 'lab'
 
 export interface AppPersistedState {
@@ -405,6 +436,7 @@ export interface AppPersistedState {
   life: FishLifeState
   weather: WeatherState
   hydration: HydrationState
+  pomodoro: PomodoroState
   wishes: FishWish[]
   memories: MemoryItem[]
   nicknames: NicknameRecord[]

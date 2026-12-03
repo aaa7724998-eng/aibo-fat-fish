@@ -12,12 +12,15 @@ import {
   Sparkles,
   Sun,
   Utensils,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXPRESSIONS, getExpressionMeta } from '../config/expressions'
 import { getWeightStage } from '../services/fishEngine'
 import { getHydrationPercent, mlToCups } from '../services/hydrationService'
 import { hapticFeed, hapticPet, hapticTap } from '../services/nativeBridge'
+import { subscribeLipSync } from '../services/ttsService'
 import { resolveActiveAccessory } from '../services/weatherService'
 import type { ExpressionId, FishVitals, HydrationState, WeatherState } from '../types/fish'
 
@@ -46,6 +49,10 @@ interface FishStageProps {
   weather?: WeatherState
   hydration?: HydrationState
   waterCheersKey?: number
+  pomodoroLabel?: string
+  pomodoroRunning?: boolean
+  ttsEnabled?: boolean
+  ttsSpeaking?: boolean
   bubbleText: string
   latestAssistantMessage?: LatestAssistantPreview | null
   isSpeaking: boolean
@@ -57,6 +64,9 @@ interface FishStageProps {
   onOpenLifeSchedule?: () => void
   onOpenWeather?: () => void
   onOpenHydration?: () => void
+  onOpenPomodoro?: () => void
+  onSpeakText?: (text: string) => void
+  onStopSpeech?: () => void
   onOpenMiniGame?: () => void
   onOpenChatDrawer?: () => void
   onOpenSettings?: () => void
@@ -127,6 +137,10 @@ export function FishStage({
   weather,
   hydration,
   waterCheersKey = 0,
+  pomodoroLabel,
+  pomodoroRunning = false,
+  ttsEnabled = true,
+  ttsSpeaking = false,
   bubbleText,
   latestAssistantMessage,
   isSpeaking,
@@ -138,6 +152,9 @@ export function FishStage({
   onOpenLifeSchedule,
   onOpenWeather,
   onOpenHydration,
+  onOpenPomodoro,
+  onSpeakText,
+  onStopSpeech,
   onOpenMiniGame,
   onOpenChatDrawer,
   onOpenSettings,
@@ -159,6 +176,8 @@ export function FishStage({
   const pausedRef = useRef<boolean>(paused)
   const gazeTargetRef = useRef({ x: 0, y: 0 })
   const gazeCurrentRef = useRef({ x: 0, y: 0 })
+  const mouthTargetRef = useRef<number>(0)
+  const mouthCurrentRef = useRef<number>(0)
   const longPressTimerRef = useRef<number | null>(null)
   const didLongPressRef = useRef(false)
   const particleIdRef = useRef(1)
@@ -173,6 +192,13 @@ export function FishStage({
 
   const weightStage = getWeightStage(vitals.weightKg)
   const collapsed = stageMode === 'collapsed'
+
+  // Subscribe to real-time TTS Lip-Sync envelope so Live2D ParamMouthOpenY follows speech
+  useEffect(() => {
+    return subscribeLipSync((mouthOpen) => {
+      mouthTargetRef.current = mouthOpen
+    })
+  }, [])
 
   useEffect(() => {
     pausedRef.current = paused
@@ -318,6 +344,15 @@ export function FishStage({
               core.setParameterValueById('ParamEyeBallY', cur.y)
               core.setParameterValueById('ParamAngleX', cur.x * 22)
               core.setParameterValueById('ParamAngleY', cur.y * 18)
+
+              const mTarget = mouthTargetRef.current
+              let mCur = mouthCurrentRef.current
+              if (mTarget > 0.005 || mCur > 0.005) {
+                mCur += (mTarget - mCur) * 0.34
+                if (mTarget <= 0.005 && mCur < 0.01) mCur = 0
+                mouthCurrentRef.current = mCur
+                core.setParameterValueById('ParamMouthOpenY', mCur)
+              }
             }
           }
           rafId = requestAnimationFrame(tickGaze)
@@ -710,6 +745,17 @@ export function FishStage({
                           </span>
                         </button>
                       )}
+
+                      {onOpenPomodoro && (
+                        <button
+                          type="button"
+                          className={`pomo-stage-pill ${pomodoroRunning ? 'running' : ''}`}
+                          onClick={onOpenPomodoro}
+                          title="番茄鐘專注陪伴模式：讓大肥魚陪你一起專注！"
+                        >
+                          <span>🍅 {pomodoroLabel || '專注'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : bubbleText ? (
@@ -772,6 +818,17 @@ export function FishStage({
                               ? `${mlToCups(hydration.todayMl)}/${mlToCups(hydration.goalMl)}杯`
                               : '喝水'}
                           </span>
+                        </button>
+                      )}
+
+                      {onOpenPomodoro && (
+                        <button
+                          type="button"
+                          className={`pomo-stage-pill ${pomodoroRunning ? 'running' : ''}`}
+                          onClick={onOpenPomodoro}
+                          title="番茄鐘專注陪伴模式：讓大肥魚陪你一起專注！"
+                        >
+                          <span>🍅 {pomodoroLabel || '專注'}</span>
                         </button>
                       )}
                     </div>
@@ -1099,6 +1156,23 @@ export function FishStage({
                           <small>{weightStage.label}</small>
                         </span>
                         <div className="pet-vn-head-actions">
+                          {ttsEnabled && vnSpokenText && onSpeakText && (
+                            <button
+                              type="button"
+                              className={`pet-vn-tts-btn ${ttsSpeaking ? 'speaking' : ''}`}
+                              onClick={() => {
+                                if (ttsSpeaking) {
+                                  onStopSpeech?.()
+                                } else {
+                                  onSpeakText(vnSpokenText)
+                                }
+                              }}
+                              title={ttsSpeaking ? '停止語音朗讀' : '讓大肥魚開口唸出來'}
+                            >
+                              {ttsSpeaking ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                              {ttsSpeaking ? '停止' : '朗讀'}
+                            </button>
+                          )}
                           {vnInnerOs && (
                             <button
                               type="button"

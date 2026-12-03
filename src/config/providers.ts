@@ -151,6 +151,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showInnerOsByDefault: false,
   notificationsEnabled: true,
   backgroundMemoryExtraction: true,
+  ttsEnabled: true,
+  ttsAutoSpeak: false,
+  ttsRate: 1.06,
+  ttsPitch: 1.12,
 }
 
 export function getActiveModelId(settings: AppSettings, providerId = settings.activeProvider): string {

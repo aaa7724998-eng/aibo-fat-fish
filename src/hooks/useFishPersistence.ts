@@ -11,6 +11,7 @@ import {
 import { ensureHydrationToday } from '../services/hydrationService'
 import { recordRealArtifact, tickFishLife } from '../services/lifeEngine'
 import { syncNativeStatusBar } from '../services/nativeBridge'
+import { ensurePomodoroToday } from '../services/pomodoroService'
 import { runRealEntertainmentForHobby } from '../services/realEntertainment'
 import {
   loadPersistedState,
@@ -57,6 +58,7 @@ export function useFishPersistence({
         vitals: decayVitals(loaded.vitals),
         life: ticked.life,
         hydration: ensureHydrationToday(loaded.hydration, now),
+        pomodoro: ensurePomodoroToday(loaded.pomodoro, now),
       }
       setState(nextState)
       setHydrated(true)
@@ -169,11 +171,17 @@ export function useFishPersistence({
       const now = new Date()
       const res = tickFishLife(snap.life, snap.personality, now)
       const nextHydration = ensureHydrationToday(snap.hydration, now)
-      if (res.life !== snap.life || nextHydration !== snap.hydration) {
+      const nextPomodoro = ensurePomodoroToday(snap.pomodoro, now)
+      if (
+        res.life !== snap.life ||
+        nextHydration !== snap.hydration ||
+        nextPomodoro !== snap.pomodoro
+      ) {
         setState((prev) => ({
           ...prev,
           life: res.life,
           hydration: nextHydration,
+          pomodoro: nextPomodoro,
         }))
         if (res.leveledUp.length > 0) {
           const h = res.leveledUp[0]
