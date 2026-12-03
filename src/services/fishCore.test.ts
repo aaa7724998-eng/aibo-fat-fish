@@ -749,4 +749,29 @@ describe('hippocampus memory, vectors & IndexedDB diagnostics', () => {
   })
 })
 
+import { getHobbyGameplayBonuses, getHobbyPerkInfo } from './lifeEngine'
+
+describe('hobby mastery perks & real gameplay bonuses', () => {
+  it('unlocks concrete game score & cooking mood bonuses at Lv.3 and Lv.5 and injects mastered hobbies into prompt', () => {
+    const life = createInitialLifeState(DEFAULT_PERSONALITY, new Date('2026-12-03T13:00:00'))
+    expect(getHobbyGameplayBonuses(life.hobbies).gameScoreMultiplier).toBe(1)
+    expect(getHobbyGameplayBonuses(life.hobbies).feedMoodBonus).toBe(0)
+
+    const upgradedHobbies = life.hobbies.map((h) => {
+      if (h.category === 'gaming') return { ...h, level: 3 }
+      if (h.category === 'cooking') return { ...h, level: 5 }
+      return h
+    })
+    const bonuses = getHobbyGameplayBonuses(upgradedHobbies)
+    expect(bonuses.gameScoreMultiplier).toBe(1.15)
+    expect(bonuses.feedMoodBonus).toBe(0.12)
+    expect(getHobbyPerkInfo(upgradedHobbies.find((h) => h.category === 'cooking')!).rankTitle).toBe('👑 大師')
+
+    const summary = summarizeLifeForPrompt({ ...life, hobbies: upgradedHobbies })
+    expect(summary).toContain('你已練出專長心得的領域')
+    expect(summary).toContain('👑 大師')
+  })
+})
+
+
 

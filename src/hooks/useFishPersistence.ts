@@ -11,10 +11,7 @@ import {
 import { ensureHydrationToday } from '../services/hydrationService'
 import { recordRealArtifact, tickFishLife } from '../services/lifeEngine'
 import { syncNativeStatusBar } from '../services/nativeBridge'
-import {
-  mapHobbyToArtifactKind,
-  runRealEntertainmentByKind,
-} from '../services/realEntertainment'
+import { runRealEntertainmentForHobby } from '../services/realEntertainment'
 import {
   loadPersistedState,
   savePersistedState,
@@ -41,25 +38,74 @@ export function useFishPersistence({
     stateRef.current = state
   }, [state, stateRef])
 
-  // Load persisted IndexedDB/localStorage state on boot
+  // Load persisted IndexedDB/localStorage state on boot & catch up any completed offline hobby artifact
   useEffect(() => {
     let active = true
     void loadPersistedState().then((loaded) => {
       if (!active) return
       const now = new Date()
       const ticked = tickFishLife(loaded.life, loaded.personality, now)
-      setState({
+      const nextState: AppPersistedState = {
         ...loaded,
         vitals: decayVitals(loaded.vitals),
         life: ticked.life,
         hydration: ensureHydrationToday(loaded.hydration, now),
-      })
+      }
+      setState(nextState)
       setHydrated(true)
+
+      // Bring home 1 real artifact if Aibo completed a hobby block while user was away (or today has none yet)
+      const todayKey = ticked.life.schedule.dateKey
+      const hasArtifactToday = (ticked.life.artifacts ?? []).some((a) => {
+        const d = new Date(a.createdAt)
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+          d.getDate()
+        ).padStart(2, '0')}`
+        return key === todayKey
+      })
+      const completedHobbyBlock =
+        ticked.newlyCompleted.find((b) => Boolean(b.hobbyId)) ??
+        (!hasArtifactToday
+          ? [...ticked.life.schedule.blocks]
+              .reverse()
+              .find((b) => b.status === 'done' && Boolean(b.hobbyId))
+          : undefined)
+
+      if (completedHobbyBlock?.hobbyId) {
+        const hobby = ticked.life.hobbies.find((h) => h.id === completedHobbyBlock.hobbyId)
+        if (hobby) {
+          window.setTimeout(() => {
+            if (!active) return
+            const snap = stateRef.current
+            void runRealEntertainmentForHobby(hobby, {
+              settings: snap.settings,
+              personality: snap.personality,
+              vitals: snap.vitals,
+              memories: snap.memories,
+              nicknames: snap.nicknames,
+              fishBestGameScore: snap.life.fishBestGameScore,
+            })
+              .then((artifact) => {
+                if (!active) return
+                setState((prev) => ({
+                  ...prev,
+                  life: recordRealArtifact(prev.life, artifact, new Date()).life,
+                }))
+                showToast(
+                  `🎁 你不在時，${snap.personality.fishName} 完成了「${hobby.emoji} ${hobby.name}」並帶回收藏：${artifact.title}！`
+                )
+              })
+              .catch(() => {
+                // silent offline fallback
+              })
+          }, 1800)
+        }
+      }
     })
     return () => {
       active = false
     }
-  }, [setState])
+  }, [setState, showToast, stateRef])
 
   // Sync pending desktop pet overlay interactions (remote rice feeding & petting) back into vitals
   useEffect(() => {
@@ -129,28 +175,29 @@ export function useFishPersistence({
           showToast(`📅 ${snap.personality.fishName} 已經排好今天的新行程表囉！`)
         }
 
-        // Autonomously fetch a real-world artifact for the latest newly completed hobby block!
+        // Autonomously fetch a real-world artifact tailored to the newly completed hobby!
         const hobbyBlock = res.newlyCompleted.find((b) => Boolean(b.hobbyId))
         if (hobbyBlock) {
           const hobby = res.life.hobbies.find((h) => h.id === hobbyBlock.hobbyId)
-          const kind = mapHobbyToArtifactKind(hobby)
-          void runRealEntertainmentByKind(kind, {
-            settings: snap.settings,
-            personality: snap.personality,
-            vitals: snap.vitals,
-            memories: snap.memories,
-            nicknames: snap.nicknames,
-            fishBestGameScore: res.life.fishBestGameScore,
-          })
-            .then((artifact) => {
-              setState((prev) => ({
-                ...prev,
-                life: recordRealArtifact(prev.life, artifact, new Date()).life,
-              }))
+          if (hobby) {
+            void runRealEntertainmentForHobby(hobby, {
+              settings: snap.settings,
+              personality: snap.personality,
+              vitals: snap.vitals,
+              memories: snap.memories,
+              nicknames: snap.nicknames,
+              fishBestGameScore: res.life.fishBestGameScore,
             })
-            .catch(() => {
-              // silent offline fallback
-            })
+              .then((artifact) => {
+                setState((prev) => ({
+                  ...prev,
+                  life: recordRealArtifact(prev.life, artifact, new Date()).life,
+                }))
+              })
+              .catch(() => {
+                // silent offline fallback
+              })
+          }
         }
       }
     }

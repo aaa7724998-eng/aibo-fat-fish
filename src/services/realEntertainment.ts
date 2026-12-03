@@ -599,6 +599,103 @@ export function mapHobbyToArtifactKind(hobby?: FishHobby): ArtifactKind {
   }
 }
 
+const COOKING_GOURMET_TOPICS = [
+  '明太子',
+  '溫泉蛋',
+  '滷肉飯',
+  '玉子燒',
+  '茶碗蒸',
+  '鮭魚飯糰',
+  '親子丼',
+  '日式拉麵',
+  '鯛魚燒',
+  '焦糖布丁',
+]
+
+/**
+ * Real topic-specific web study for custom hobbies (or cooking hobby) using Wikipedia API!
+ */
+export async function fetchRealTopicHobbyArtifact(
+  hobby: FishHobby,
+  ctx: RealEntertainmentContext
+): Promise<HobbyArtifact> {
+  const query =
+    hobby.category === 'cooking'
+      ? COOKING_GOURMET_TOPICS[Math.floor(Math.random() * COOKING_GOURMET_TOPICS.length)]
+      : hobby.name.trim()
+
+  const isLatin = /^[a-zA-Z0-9\s,.:?_-]+$/.test(query)
+  const domain = isLatin ? 'en.wikipedia.org' : 'zh.wikipedia.org'
+
+  try {
+    const searchRes = await fetchJsonWithTimeout<{
+      query?: { search?: Array<{ title: string; snippet: string }> }
+    }>(
+      `https://${domain}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        query
+      )}&srlimit=4&format=json&utf8=1&origin=*`,
+      7000
+    )
+    const hits = searchRes?.query?.search ?? []
+    if (hits.length > 0) {
+      const picked = hits[Math.floor(Math.random() * Math.min(3, hits.length))]
+      const extRes = await fetchJsonWithTimeout<{
+        query?: {
+          pages?: Record<
+            string,
+            { title?: string; extract?: string; thumbnail?: { source?: string } }
+          >
+        }
+      }>(
+        `https://${domain}/w/api.php?action=query&titles=${encodeURIComponent(
+          picked.title
+        )}&prop=extracts|pageimages&explaintext=1&exchars=420&pithumbsize=320&redirects=1&format=json&origin=*`,
+        6500
+      )
+      const firstPage = extRes?.query?.pages ? Object.values(extRes.query.pages)[0] : undefined
+      const resolvedTitle = firstPage?.title || picked.title
+      const summary =
+        firstPage?.extract?.trim() ||
+        picked.snippet.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+      const url = `https://${domain}/wiki/${encodeURIComponent(resolvedTitle.replace(/\s+/g, '_'))}`
+      const depthHint = hobby.level >= 3 ? '（請以資深同好的達人視角分享獨到觀點！）' : ''
+      const fishReview = await writeFishCommentary(
+        ctx,
+        `你剛為了你的興趣「${hobby.emoji} ${hobby.name}（Lv.${hobby.level}）」主動上網專研了「${resolvedTitle}」，內容摘要：${summary.slice(0, 220)}。${depthHint}用1-2句可愛又帶點得意口吻分享你學到的新心得！`,
+        `${hobby.emoji} 剛幫「${hobby.name}」做了功課查到「${resolvedTitle}」！本鯨現在對這塊越來越內行囉，等等聊天考考你 ✨`
+      )
+
+      return {
+        id: uid('art'),
+        kind: 'wiki',
+        hobbyId: hobby.id,
+        title: resolvedTitle,
+        subtitle: `${hobby.emoji} ${hobby.name} · Lv.${hobby.level} 專研筆記`,
+        summary: summary.slice(0, 260),
+        imageUrl: firstPage?.thumbnail?.source,
+        sourceUrl: url,
+        fishReview,
+        badge: `${hobby.emoji} ${hobby.name}`,
+        createdAt: Date.now(),
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  return {
+    id: uid('art'),
+    kind: 'wiki',
+    hobbyId: hobby.id,
+    title: `${hobby.name} 靈感筆記`,
+    subtitle: `${hobby.emoji} ${hobby.name} · Lv.${hobby.level}`,
+    summary: hobby.description || `整理關於「${hobby.name}」的練習重點與下一次想探索的小目標。`,
+    fishReview: `${hobby.emoji} 剛專心練了一回合「${hobby.name}」，感覺手感又進步了一點！下次帶你一起看我的成果 ✨`,
+    badge: `${hobby.emoji} ${hobby.name}`,
+    createdAt: Date.now(),
+  }
+}
+
 export async function runRealEntertainmentByKind(
   kind: ArtifactKind,
   ctx: RealEntertainmentContext
@@ -615,5 +712,24 @@ export async function runRealEntertainmentByKind(
     case 'wiki':
     default:
       return fetchRealWikiArtifact(ctx)
+  }
+}
+
+/**
+ * Runs real external exploration specifically tailored to ANY built-in or custom hobby,
+ * attributing XP and collection badges directly to that hobby.
+ */
+export async function runRealEntertainmentForHobby(
+  hobby: FishHobby,
+  ctx: RealEntertainmentContext
+): Promise<HobbyArtifact> {
+  if (hobby.category === 'custom' || hobby.isCustom || hobby.category === 'cooking') {
+    return fetchRealTopicHobbyArtifact(hobby, ctx)
+  }
+  const kind = mapHobbyToArtifactKind(hobby)
+  const art = await runRealEntertainmentByKind(kind, ctx)
+  return {
+    ...art,
+    hobbyId: hobby.id,
   }
 }

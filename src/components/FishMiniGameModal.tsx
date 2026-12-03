@@ -7,6 +7,7 @@ interface FishMiniGameModalProps {
   fishName: string
   userBestScore: number
   fishBestScore: number
+  scoreMultiplier?: number
   onFinishRound: (result: { score: number; maxCombo: number; riceCaught: number }) => void
   onShareResult: (result: { score: number; maxCombo: number; riceCaught: number }) => void
   onClose: () => void
@@ -77,6 +78,7 @@ export function FishMiniGameModal({
   fishName,
   userBestScore,
   fishBestScore,
+  scoreMultiplier = 1,
   onFinishRound,
   onShareResult,
   onClose,
@@ -275,7 +277,7 @@ export function FishMiniGameModal({
             g.combo += 1
             if (g.combo > g.maxCombo) g.maxCombo = g.combo
             const comboBonus = g.combo >= 8 ? 5 : 0
-            const gained = item.points + comboBonus
+            const gained = Math.round((item.points + comboBonus) * scoreMultiplier)
             g.score += gained
             if (item.kind === 'rice' || item.kind === 'sushi') {
               g.riceCaught += 1
@@ -364,7 +366,7 @@ export function FishMiniGameModal({
 
     rafRef.current = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(rafRef.current)
-  }, [open, phase, fishBestScore, onFinishRound])
+  }, [open, phase, fishBestScore, scoreMultiplier, onFinishRound])
 
   if (!open) return null
 
@@ -411,6 +413,23 @@ export function FishMiniGameModal({
               <strong>{Math.max(userBestScore, score)}</strong>
             </div>
           </div>
+
+          {scoreMultiplier > 1 && (
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 800,
+                color: 'var(--whale)',
+                background: 'var(--whale-soft)',
+                padding: '4px 10px',
+                borderRadius: 10,
+                textAlign: 'center',
+              }}
+            >
+              🌟 深海音遊熟練度加成啟動中：本次得分 ×{scoreMultiplier.toFixed(2)}（+
+              {Math.round((scoreMultiplier - 1) * 100)}%）
+            </div>
+          )}
 
           <div className="game-fish-banner">
             🐋 <strong>{fishName}</strong>：{fishComment}

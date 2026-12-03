@@ -23,6 +23,7 @@ import {
   formatMinutesHHMM,
   getActiveScheduleBlock,
   getBlockProgressPercent,
+  getHobbyPerkInfo,
 } from '../services/lifeEngine'
 import {
   downloadArtifactSvg,
@@ -44,8 +45,10 @@ interface LifeScheduleViewProps {
   isReplanning: boolean
   isGeneratingMoment: boolean
   runningRealKind: ArtifactKind | null
+  runningHobbyId?: string | null
   onReplanToday: () => void
   onRunRealActivity: (kind: ArtifactKind) => void
+  onRunHobby: (hobby: FishHobby) => void
   onOpenMiniGame: () => void
   onChatAboutArtifact: (artifact: HobbyArtifact) => void
   onDeleteArtifact: (artifactId: string) => void
@@ -77,8 +80,10 @@ export function LifeScheduleView({
   isReplanning,
   isGeneratingMoment,
   runningRealKind,
+  runningHobbyId = null,
   onReplanToday,
   onRunRealActivity,
+  onRunHobby,
   onOpenMiniGame,
   onChatAboutArtifact,
   onDeleteArtifact,
@@ -583,47 +588,80 @@ export function LifeScheduleView({
         )}
 
         <div className="hobby-grid">
-          {life.hobbies.map((hobby: FishHobby) => (
-            <div
-              key={hobby.id}
-              className={`hobby-card ${hobby.enabled ? '' : 'is-disabled'}`}
-            >
-              <div className="hobby-card-top">
-                <span className="hobby-emoji">{hobby.emoji}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="hobby-name">{hobby.name}</div>
-                  <div className="hobby-meta">
-                    Lv.{hobby.level} · 已玩 {hobby.totalSessions} 次
+          {life.hobbies.map((hobby: FishHobby) => {
+            const perk = getHobbyPerkInfo(hobby)
+            const isBusy = runningHobbyId === hobby.id
+            return (
+              <div
+                key={hobby.id}
+                className={`hobby-card ${hobby.enabled ? '' : 'is-disabled'}`}
+              >
+                <div className="hobby-card-top">
+                  <span className="hobby-emoji">{hobby.emoji}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="hobby-name">{hobby.name}</div>
+                    <div className="hobby-meta">
+                      Lv.{hobby.level} {perk.rankTitle} · {hobby.totalSessions} 次
+                    </div>
                   </div>
+                  <label className="hobby-toggle" title="是否排進每日行程">
+                    <input
+                      type="checkbox"
+                      checked={hobby.enabled}
+                      onChange={() => onToggleHobby(hobby.id)}
+                    />
+                  </label>
                 </div>
-                <label className="hobby-toggle" title="是否排進每日行程">
-                  <input
-                    type="checkbox"
-                    checked={hobby.enabled}
-                    onChange={() => onToggleHobby(hobby.id)}
-                  />
-                </label>
-              </div>
-              <p className="hobby-desc">{hobby.description}</p>
-              <div className="hobby-xp-row">
-                <div className="rank-bar-track" style={{ flex: 1, height: 6 }}>
-                  <div className="rank-bar-fill" style={{ width: `${Math.max(8, hobby.xp)}%` }} />
+                <p className="hobby-desc">{hobby.description}</p>
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    color: perk.isMastered ? 'var(--whale)' : 'var(--ink-secondary)',
+                    background: perk.isMastered ? 'var(--whale-soft)' : 'var(--bg-surface)',
+                    padding: '4px 7px',
+                    borderRadius: 8,
+                    lineHeight: 1.35,
+                  }}
+                >
+                  <div>{perk.isMastered ? '✨ 已啟動：' : '📌 '}{perk.activePerk}</div>
+                  {perk.nextUnlock && (
+                    <div style={{ fontSize: 10, color: 'var(--ink-muted)', marginTop: 1 }}>
+                      下階解鎖：{perk.nextUnlock}
+                    </div>
+                  )}
                 </div>
-                <span className="hobby-xp-num">{hobby.xp}/100</span>
-                {hobby.isCustom && (
+                <div className="hobby-xp-row">
+                  <div className="rank-bar-track" style={{ flex: 1, height: 6 }}>
+                    <div className="rank-bar-fill" style={{ width: `${Math.max(8, hobby.xp)}%` }} />
+                  </div>
+                  <span className="hobby-xp-num">{hobby.xp}/100</span>
+                </div>
+                <div style={{ display: 'flex', gap: 5, marginTop: 2 }}>
                   <button
                     type="button"
-                    className="icon-btn"
-                    style={{ width: 24, height: 24 }}
-                    onClick={() => onDeleteHobby(hobby.id)}
-                    aria-label="刪除自訂興趣"
+                    className="btn sm"
+                    style={{ flex: 1, padding: '5px 8px', fontSize: 11.5 }}
+                    disabled={Boolean(runningHobbyId) || Boolean(runningRealKind)}
+                    onClick={() => onRunHobby(hobby)}
                   >
-                    <Trash2 size={12} />
+                    <Zap size={12} /> {isBusy ? '探索中…' : '去玩一次 +25XP'}
                   </button>
-                )}
+                  {hobby.isCustom && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      onClick={() => onDeleteHobby(hobby.id)}
+                      aria-label="刪除自訂興趣"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
 

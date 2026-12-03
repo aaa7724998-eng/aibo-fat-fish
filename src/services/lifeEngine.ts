@@ -973,16 +973,119 @@ export function recordUserGameResult(
   }
 }
 
+export interface HobbyPerkInfo {
+  rankTitle: string
+  activePerk: string
+  nextUnlock: string | null
+  isMastered: boolean
+}
+
+export function getHobbyPerkInfo(hobby: FishHobby): HobbyPerkInfo {
+  const lv = hobby.level
+  const isGaming = hobby.category === 'gaming'
+  const isCooking = hobby.category === 'cooking'
+
+  if (lv >= 5) {
+    return {
+      rankTitle: '👑 大師',
+      activePerk: isGaming
+        ? '接白飯小遊戲分數 +30%'
+        : isCooking
+          ? '餵白飯心情加成 +70%'
+          : `解鎖「${hobby.name}大師」深度聊天專長`,
+      nextUnlock: null,
+      isMastered: true,
+    }
+  }
+  if (lv >= 3) {
+    return {
+      rankTitle: '🌟 熟手',
+      activePerk: isGaming
+        ? '接白飯小遊戲分數 +15%'
+        : isCooking
+          ? '餵白飯心情加成 +35%'
+          : `解鎖「${hobby.name}達人」深度點評`,
+      nextUnlock: isGaming
+        ? 'Lv.5 升級為分數 +30%'
+        : isCooking
+          ? 'Lv.5 升級為心情 +70%'
+          : 'Lv.5 解鎖領域大師稱號 👑',
+      isMastered: true,
+    }
+  }
+  if (lv >= 2) {
+    return {
+      rankTitle: '✨ 同好',
+      activePerk: '聊天會主動分享該領域小知識',
+      nextUnlock: isGaming
+        ? 'Lv.3 解鎖接白飯分數 +15%'
+        : isCooking
+          ? 'Lv.3 解鎖餵飯心情加成 +35%'
+          : 'Lv.3 解鎖達人深度點評 🌟',
+      isMastered: false,
+    }
+  }
+  return {
+    rankTitle: '🌱 新手',
+    activePerk: '排入每日自主行程並累積熟練度',
+    nextUnlock: isGaming
+      ? 'Lv.3 解鎖接白飯分數 +15%'
+      : isCooking
+        ? 'Lv.3 解鎖餵飯心情加成 +35%'
+        : 'Lv.2 解鎖聊天專長 ✨',
+    isMastered: false,
+  }
+}
+
+export interface HobbyGameplayBonuses {
+  gameScoreMultiplier: number
+  gameBonusPct: number
+  feedMoodBonus: number
+  feedBonusPct: number
+  masteredHobbies: Array<{ name: string; emoji: string; level: number; rankTitle: string }>
+}
+
+export function getHobbyGameplayBonuses(hobbies: FishHobby[]): HobbyGameplayBonuses {
+  const gaming = hobbies.find((h) => h.category === 'gaming')
+  const cooking = hobbies.find((h) => h.category === 'cooking')
+
+  const gamingLv = gaming?.level ?? 1
+  const cookingLv = cooking?.level ?? 1
+
+  const gameScoreMultiplier = gamingLv >= 5 ? 1.3 : gamingLv >= 3 ? 1.15 : 1.0
+  const feedMoodBonus = cookingLv >= 5 ? 0.12 : cookingLv >= 3 ? 0.06 : 0
+
+  const masteredHobbies = hobbies
+    .filter((h) => h.enabled && h.level >= 2)
+    .sort((a, b) => b.level - a.level || b.xp - a.xp)
+    .slice(0, 4)
+    .map((h) => ({
+      name: h.name,
+      emoji: h.emoji,
+      level: h.level,
+      rankTitle: getHobbyPerkInfo(h).rankTitle,
+    }))
+
+  return {
+    gameScoreMultiplier,
+    gameBonusPct: Math.round((gameScoreMultiplier - 1) * 100),
+    feedMoodBonus,
+    feedBonusPct: cookingLv >= 5 ? 70 : cookingLv >= 3 ? 35 : 0,
+    masteredHobbies,
+  }
+}
+
 export function summarizeLifeForPrompt(life: FishLifeState | undefined, now: Date = new Date()): string {
   if (!life || !life.schedule) return ''
   const active = getActiveScheduleBlock(life.schedule, now)
   const next = getNextScheduleBlock(life.schedule, now)
   const doneBlocks = life.schedule.blocks.filter((b) => b.status === 'done').slice(-3)
+  const bonuses = getHobbyGameplayBonuses(life.hobbies)
   const topHobbies = [...life.hobbies]
     .filter((h) => h.enabled)
     .sort((a, b) => b.level * 100 + b.xp - (a.level * 100 + a.xp))
     .slice(0, 4)
-    .map((h) => `${h.emoji}${h.name}(Lv.${h.level})`)
+    .map((h) => `${h.emoji}${h.name}(Lv.${h.level} ${getHobbyPerkInfo(h).rankTitle})`)
     .join('、')
 
   const lines: string[] = []
@@ -1005,6 +1108,12 @@ export function summarizeLifeForPrompt(life: FishLifeState | undefined, now: Dat
   }
   if (topHobbies) {
     lines.push(`- 你平時最熱衷的個人娛樂：${topHobbies}`)
+  }
+  if (bonuses.masteredHobbies.length > 0) {
+    const expertList = bonuses.masteredHobbies
+      .map((m) => `${m.emoji}${m.name}（${m.rankTitle} Lv.${m.level}）`)
+      .join('、')
+    lines.push(`- 你已練出專長心得的領域：${expertList}（聊到這些話題時可以用內行又有趣的口吻分享觀點！）`)
   }
   const recentArtifacts = (life.artifacts ?? []).slice(0, 4)
   if (recentArtifacts.length > 0) {

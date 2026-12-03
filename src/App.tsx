@@ -49,6 +49,7 @@ import {
 import {
   completeScheduleBlockNow,
   generateAiDailySchedule,
+  getHobbyGameplayBonuses,
   getShortActivityLabel,
   joinScheduleActivity,
   recordRealArtifact,
@@ -71,7 +72,10 @@ import {
   toggleMemoryTier,
 } from './services/hippocampusMemory'
 import { buildFishSystemPrompt } from './services/promptBuilder'
-import { runRealEntertainmentByKind } from './services/realEntertainment'
+import {
+  runRealEntertainmentByKind,
+  runRealEntertainmentForHobby,
+} from './services/realEntertainment'
 import {
   createInitialState,
   exportMemoriesToMarkdown,
@@ -93,6 +97,7 @@ import type {
   ChatMessage,
   ExpressionId,
   FeedbackRating,
+  FishHobby,
   FishWish,
   HobbyArtifact,
   MemoryCategory,
@@ -134,6 +139,7 @@ export default function App() {
   const [isRefreshingWeather, setIsRefreshingWeather] = useState(false)
   const [miniGameOpen, setMiniGameOpen] = useState(false)
   const [runningRealKind, setRunningRealKind] = useState<ArtifactKind | null>(null)
+  const [runningHobbyId, setRunningHobbyId] = useState<string | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingMoment, setIsGeneratingMoment] = useState(false)
   const [isReplanningLife, setIsReplanningLife] = useState(false)
@@ -653,10 +659,23 @@ export default function App() {
   const handleFeedRice = useCallback(() => {
     const current = stateRef.current
     const prevStage = getWeightStage(current.vitals.weightKg)
-    const nextVitals = feedTokensAndUpdateVitals(current.vitals, 0, {
+    const bonuses = getHobbyGameplayBonuses(current.life.hobbies)
+    const baseVitals = feedTokensAndUpdateVitals(current.vitals, 0, {
       manualRiceBowls: 1,
       userText: '吃白飯',
     })
+    const boostedMood =
+      bonuses.feedMoodBonus > 0
+        ? Number(Math.min(1, baseVitals.mood + bonuses.feedMoodBonus).toFixed(2))
+        : baseVitals.mood
+    const nextVitals =
+      bonuses.feedMoodBonus > 0
+        ? {
+            ...baseVitals,
+            mood: boostedMood,
+            moodLabel: deriveMoodLabel(baseVitals.fullness, boostedMood),
+          }
+        : baseVitals
     const nextStage = getWeightStage(nextVitals.weightKg)
 
     setState((prev) => ({
@@ -669,6 +688,10 @@ export default function App() {
       const msg = `唔喔！體型進化成「${nextStage.label}」（${nextVitals.weightKg.toFixed(1)} kg）了！才不是吃太多白飯！`
       setStageBubble(msg)
       showToast(`🐋 體型進化：${nextStage.label}！`)
+    } else if (bonuses.feedBonusPct > 0) {
+      setStageBubble(
+        `啊姆啊姆 🍚✨ 加上本大廚的私房配料，心情加成 +${bonuses.feedBonusPct}%！目前 ${nextVitals.weightKg.toFixed(1)} kg～`
+      )
     } else {
       setStageBubble(
         `啊姆啊姆 🍚 才、才不是因為喜歡白飯才吃的！目前 ${nextVitals.weightKg.toFixed(1)} kg（絕不是胖！）`
@@ -1156,6 +1179,46 @@ export default function App() {
       }
     },
     [runningRealKind, showToast]
+  )
+
+  const handleRunHobby = useCallback(
+    async (hobby: FishHobby) => {
+      if (runningHobbyId || runningRealKind) return
+      if (hobby.category === 'gaming') {
+        setMiniGameOpen(true)
+        return
+      }
+      setRunningHobbyId(hobby.id)
+      try {
+        const snap = stateRef.current
+        const artifact = await runRealEntertainmentForHobby(hobby, {
+          settings: snap.settings,
+          personality: snap.personality,
+          vitals: snap.vitals,
+          memories: snap.memories,
+          nicknames: snap.nicknames,
+          fishBestGameScore: snap.life.fishBestGameScore,
+        })
+        const res = recordRealArtifact(snap.life, artifact, new Date())
+        setState((prev) => ({
+          ...prev,
+          activeExpression: hobby.expression,
+          life: res.life,
+        }))
+        if (res.leveledUpHobby) {
+          showToast(
+            `🎉 ${res.leveledUpHobby.emoji} ${res.leveledUpHobby.name} 升到 Lv.${res.leveledUpHobby.level}！新收藏已收入櫃子`
+          )
+        } else {
+          showToast(`✨ ${hobby.emoji} ${hobby.name}探索完成：${artifact.title}（+25 XP）`)
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '探索失敗，請檢查網路連線')
+      } finally {
+        setRunningHobbyId(null)
+      }
+    },
+    [runningHobbyId, runningRealKind, showToast]
   )
 
   const handleFinishMiniGame = useCallback(
@@ -1743,8 +1806,10 @@ export default function App() {
                 isReplanning={isReplanningLife}
                 isGeneratingMoment={isGeneratingMoment}
                 runningRealKind={runningRealKind}
+                runningHobbyId={runningHobbyId}
                 onReplanToday={() => void handleReplanLifeToday()}
                 onRunRealActivity={(kind) => void handleRunRealActivity(kind)}
+                onRunHobby={(hobby) => void handleRunHobby(hobby)}
                 onOpenMiniGame={() => setMiniGameOpen(true)}
                 onChatAboutArtifact={handleChatAboutArtifact}
                 onDeleteArtifact={handleDeleteArtifact}
@@ -1989,6 +2054,7 @@ export default function App() {
         fishName={state.personality.fishName}
         userBestScore={state.life.userBestGameScore}
         fishBestScore={state.life.fishBestGameScore}
+        scoreMultiplier={getHobbyGameplayBonuses(state.life.hobbies).gameScoreMultiplier}
         onFinishRound={handleFinishMiniGame}
         onShareResult={handleShareGameResult}
         onClose={() => setMiniGameOpen(false)}
