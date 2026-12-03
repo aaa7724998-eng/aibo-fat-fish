@@ -44,10 +44,10 @@ export function getTimeSlotInfo(now = new Date(), callsign = '你'): TimeSlotInf
     return { slot: '清晨', vibe: '剛睡醒還想賴床摸魚', full: `${dateStr} 清晨 ${timeStr}`, hour }
   }
   if (hour >= 9 && hour < 12) {
-    return { slot: '上午', vibe: '假裝認真開工但心裡在想午餐白飯', full: `${dateStr} 上午 ${timeStr}`, hour }
+    return { slot: '上午', vibe: '剛開工慢慢進入步調的早晨時段', full: `${dateStr} 上午 ${timeStr}`, hour }
   }
   if (hour >= 12 && hour < 14) {
-    return { slot: '午飯時間', vibe: '飯點最大，滿腦子都是熱騰騰白飯', full: `${dateStr} 中午 ${timeStr}`, hour }
+    return { slot: '午休時間', vibe: '中午暫時放空喘口氣的時段', full: `${dateStr} 中午 ${timeStr}`, hour }
   }
   if (hour >= 14 && hour < 18) {
     return { slot: '午後', vibe: '吃飽微睏、適合一起摸魚聊天', full: `${dateStr} 午後 ${timeStr}`, hour }

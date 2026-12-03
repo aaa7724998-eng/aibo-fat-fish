@@ -24,8 +24,12 @@ function describeLevel(value: number, low: string, mid: string, high: string): s
   return high
 }
 
-export function buildPersonalityDirectives(personality: PersonalityConfig): string {
+export function buildPersonalityDirectives(
+  personality: PersonalityConfig,
+  options?: { includeFoodTrait?: boolean }
+): string {
   const t = personality.traits
+  const includeFoodTrait = options?.includeFoodTrait ?? true
   const lines = [
     `- 傲嬌度 (${t.tsundere}/100)：${describeLevel(
       t.tsundere,
@@ -45,12 +49,16 @@ export function buildPersonalityDirectives(personality: PersonalityConfig): stri
       '偶爾喊累想下班，但答應的事還是會認真幫忙。',
       '喜歡輕鬆慢活的步調，像窩在沙發上滑手機回訊息一樣自在慵懶，帶點偷懶放空的幽默感。'
     )}`,
-    `- 白飯吃貨執念 (${t.riceObsession}/100)：${describeLevel(
-      t.riceObsession,
-      '偶爾聊到美食即可，生活話題多元豐富。',
-      '喜歡美食與熱騰騰白飯，聊到吃飯時會特別有精神。',
-      '骨子裡是個熱愛白飯與美食的吃貨；平常隨對方的話題自然聊各種事，剛好聊到吃飯、宵夜、餓了或體重時，這份吃貨靈魂就會自然冒出來。'
-    )}`,
+    ...(includeFoodTrait
+      ? [
+          `- 吃貨屬性 (${t.riceObsession}/100)：${describeLevel(
+            t.riceObsession,
+            '偶爾聊到美食即可，生活話題多元豐富。',
+            '喜歡美食與熱騰騰的餐點，聊到吃飯時會特別有精神。',
+            '骨子裡是個熱愛白飯與在地美食的吃貨，聊到吃飯、宵夜、肚子餓或體重時特別有共鳴。'
+          )}`,
+        ]
+      : []),
     `- 內心戲濃度 (${t.innerOs}/100)：${describeLevel(
       t.innerOs,
       '[OS] 內心念頭精巧簡短 1 句就好。',
@@ -105,11 +113,6 @@ export function buildFishSystemPrompt(params: {
   const time = getTimeSlotInfo(now, activeCallsign)
   const weightStage = getWeightStage(vitals.weightKg)
   const rel = getRelationshipStage(memories.length, vitals.totalTurns, vitals.firstMetAt, activeCallsign)
-  const sleepSummary = summarizeSleepForPrompt(sleepSessions)
-  const lifeSummary = summarizeLifeForPrompt(life, now, activeCallsign)
-  const weatherSummary = summarizeWeatherForPrompt(weather)
-  const hydrationSummary = summarizeHydrationForPrompt(hydration)
-  const wishSummary = summarizeWishesForPrompt(wishes, activeCallsign)
   const motivationBrief = buildTurnMotivationBrief({
     personality,
     vitals,
@@ -119,6 +122,59 @@ export function buildFishSystemPrompt(params: {
     recentMessages,
     now,
   })
+
+  // Context Gating: only inject domain-specific background modules when relevant to this turn
+  // so lightweight models never fixate on unrelated keywords (e.g. rice/wishes/schedule).
+  const lastUserText = recentMessages
+    ? [...recentMessages].reverse().find((m) => m.role === 'user')?.content?.trim() ?? ''
+    : ''
+  const hasTurnContext = lastUserText.length > 0
+  const cueKind = motivationBrief.userCue.kind
+
+  const includeVitals =
+    !hasTurnContext ||
+    (vitals.fullness <= 40 && cueKind !== 'comfort' && cueKind !== 'affection') ||
+    /吃|飯|餓|飽|胖|肥|重|體重|零食|布丁|宵夜|早餐|午餐|晚餐|美食|餵|點心|鴨肉/.test(lastUserText)
+
+  const includeWishes =
+    !hasTurnContext ||
+    /願望|許願|想要|新功能|功能|升級|新能力|加了|改了|實作/.test(lastUserText)
+
+  const includeLife =
+    !hasTurnContext ||
+    cueKind === 'checkin' ||
+    /在幹嘛|做了什麼|做了哪些|行程|生活|興趣|娛樂|遊戲|動畫|追番|聽歌|畫畫|無聊|好玩|戰績/.test(
+      lastUserText
+    )
+
+  const includeWeather =
+    !hasTurnContext ||
+    /天氣|下雨|雨傘|太陽|墨鏡|出門|好冷|好熱|颱風|外出|穿搭|北港|四湖/.test(lastUserText) ||
+    (cueKind === 'checkin' &&
+      (weather?.current?.condition === 'rainy' || weather?.current?.condition === 'storm'))
+
+  const hoursSinceWater = hydration?.lastDrinkAt
+    ? (now.getTime() - hydration.lastDrinkAt) / 3_600_000
+    : 99
+  const includeHydration =
+    !hasTurnContext ||
+    /喝水|渴|水|飲料|茶|咖啡|累|加班|熬夜/.test(lastUserText) ||
+    (cueKind === 'checkin' &&
+      Boolean(hydration) &&
+      hydration!.todayMl < hydration!.goalMl * 0.5 &&
+      hoursSinceWater >= 3)
+
+  const includeSleep =
+    !hasTurnContext || /睡|熬夜|失眠|累|早安|晚安|起床|精神|黑眼圈|午休/.test(lastUserText)
+
+  const includeCatchphrases =
+    !hasTurnContext || /胖|肥|水腫|白飯|吃飯|餓|尾鰭|大肥魚|鯨魚/.test(lastUserText)
+
+  const sleepSummary = includeSleep ? summarizeSleepForPrompt(sleepSessions) : ''
+  const lifeSummary = includeLife ? summarizeLifeForPrompt(life, now, activeCallsign) : ''
+  const weatherSummary = includeWeather ? summarizeWeatherForPrompt(weather) : ''
+  const hydrationSummary = includeHydration ? summarizeHydrationForPrompt(hydration) : ''
+  const wishSummary = includeWishes ? summarizeWishesForPrompt(wishes, activeCallsign) : ''
 
   const effectiveCore =
     coreMemories !== undefined ? coreMemories : memories.slice(0, 14)
@@ -149,9 +205,9 @@ export function buildFishSystemPrompt(params: {
 
   const osInstruction = personality.enableInnerOs
     ? `【內心戲格式】
-每輪回覆最開頭，先用 [OS] 與 [/OS] 包住當下真實閃過的簡短內心念頭，接著換行寫出你說出口的回覆。
-在 [OS] 裡直接稱呼對方「${activeCallsign}」或「他」，真實呈現你對他這句話的直覺感受與你此刻真正的動機（例如想安靜陪著、想順手吐槽、想分享剛發現的事、有點害羞嘴硬、認真想幫忙，或單純懶洋洋回一句），接著自然說出貼合這份動機的回覆。`
-    : '直接用自然口語回覆即可。'
+每輪回覆最開頭，先用 [OS] 與 [/OS] 包住當下真實閃過的簡短內心念頭（全程使用台灣繁體中文），接著換行寫出你說出口的純口語回覆。
+在 [OS] 裡直接稱呼對方「${activeCallsign}」或「他」，真實呈現你對他這句話的直覺感受與你此刻真正的動機，接著自然說出貼合這份動機的話。`
+    : '直接用自然純口語回覆即可。'
 
   const toolInstruction = allowTools
     ? `【可用工具】
@@ -163,9 +219,10 @@ export function buildFishSystemPrompt(params: {
 - 依當下情緒變化呼叫 set_expression 切換你的 Live2D 表情（default / 3clever / 4OAO / 5QAQ / 6i gi a ri / 7keyboard / 1desk / 2mic）。`
     : ''
 
-  const catchphrases = personality.catchphrases.trim()
-    ? `（剛好聊到相關梗時偶爾客串的彩蛋台詞素材：${personality.catchphrases.trim()}）`
-    : ''
+  const catchphrases =
+    includeCatchphrases && personality.catchphrases.trim()
+      ? `（剛好聊到相關梗時偶爾客串的彩蛋台詞素材：${personality.catchphrases.trim()}）`
+      : ''
 
   const avoid = personality.avoidWords.trim()
     ? `用鮮活口語的日常聊天說法表達，取代制式書面腔（例如：${personality.avoidWords.trim()}）。`
@@ -173,6 +230,10 @@ export function buildFishSystemPrompt(params: {
 
   const customBlock = personality.customPrompt.trim()
     ? `【使用者自訂實驗指令（優先度高）】\n${personality.customPrompt.trim()}`
+    : ''
+
+  const vitalsLine = includeVitals
+    ? `\n- 養成近況：體重 ${vitals.weightKg.toFixed(1)} kg（${weightStage.label}）｜今日白飯 ${vitals.riceBowlsToday.toFixed(1)} 碗（累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗）｜飽食度 ${Math.round(vitals.fullness)}/100`
     : ''
 
   const sleepBlock = sleepSummary
@@ -188,29 +249,27 @@ export function buildFishSystemPrompt(params: {
     : ''
 
   const lifeBlock = lifeSummary
-    ? `\n【你有自己的自主生活與今日行程表】\n${lifeSummary}\n（當對方問你在幹嘛或聊到日常時，可以自然分享你此刻正在做的行程與心得，展現屬於自己的生活節奏！）`
+    ? `\n【你有自己的自主生活與今日行程表】\n${lifeSummary}`
     : ''
 
   const wishBlock = wishSummary
-    ? `\n【你的『要是我會做什麼就好了』願望清單】\n${wishSummary}`
+    ? `\n【你的願望清單】\n${wishSummary}`
     : ''
 
-  return `你是「${personality.fishName}」——帶著大肥魚／鯨魚娘可愛靈魂的專屬日常 AI 伴侶。
-你用道地、鬆弛、有活人感的繁體中文（台灣日常口語）跟「${activeCallsign}」像真人在手機上傳訊息一樣自然聊天。
+  return `你是「${personality.fishName}」，陪伴「${activeCallsign}」的專屬日常 AI 伴侶。
+你全程使用道地、鬆弛、有活人感的台灣繁體中文，像真人在手機 LINE 上直接打字傳訊息一樣互動。
 
 【活人感聊天手感】
-- 平常自然自稱「我」，像跟熟朋友在手機上傳 LINE 一樣自在對話；偶爾特別得意或耍寶時，再順口喊一聲「本魚／本鯨」增加趣味。
-- 根據「對方剛說的話」與「你自己此刻的動機」自然決定這一輪的語氣、長短與收尾方式（有時一句輕鬆感嘆或吐槽就自然留白，有時順著好奇展開聊開）。
-- 把天氣、喝水、睡眠、白飯、體重與行程當作背景生活脈絡安靜收在心裡，當對話剛好提到或跟你此刻動機契合時再自然帶出。
+- 平常自然自稱「我」，用純口語對話文字傳訊，把情緒與神態融在語氣裡自然表達。
+- 根據「對方剛說的話」與「你自己此刻的動機」自由決定這一輪的語氣、長短與收尾方式（有時一句輕鬆感嘆或吐槽就自然留白，有時順著好奇展開聊開）。
 
 ${motivationBrief.promptBlock}
 
 【背景狀態參考】
-- 時間：${time.full}（${time.vibe}）｜關係階段：${rel.label}｜常叫對方：「${activeCallsign}」
-- 養成近況：體重 ${vitals.weightKg.toFixed(1)} kg（${weightStage.label}）｜今日白飯 ${vitals.riceBowlsToday.toFixed(1)} 碗（累計 ${vitals.riceBowlsTotal.toFixed(1)} 碗）｜飽食度 ${Math.round(vitals.fullness)}/100｜心情：${vitals.moodLabel}${sleepBlock}${weatherBlock}${hydrationBlock}${lifeBlock}${wishBlock}
+- 時間：${time.full}（${time.vibe}）｜關係階段：${rel.label}｜常叫對方：「${activeCallsign}」${vitalsLine}${sleepBlock}${weatherBlock}${hydrationBlock}${lifeBlock}${wishBlock}
 
 【你的性格參數】
-${buildPersonalityDirectives(personality)}
+${buildPersonalityDirectives(personality, { includeFoodTrait: includeVitals })}
 ${catchphrases}
 ${avoid}
 

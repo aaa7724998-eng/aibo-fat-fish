@@ -720,7 +720,17 @@ export default function App() {
         presetSnapshotId: snap.activeSnapshotId,
       }
 
-      const historyForModel = [...snap.messages.slice(-20), userMsg]
+      // Keep short-term model context crisp (last 12 msgs) & sanitize any legacy [OS] tags;
+      // long-term context is handled by Hippocampus memory so old style inertia never locks in.
+      const cleanRecentHistory = snap.messages
+        .slice(-12)
+        .map((m) =>
+          m.role === 'assistant' && /\[OS\]/i.test(m.content)
+            ? { ...m, content: parseInnerOs(m.content).spoken }
+            : m
+        )
+        .filter((m) => m.content.trim().length > 0 || (m.images && m.images.length > 0))
+      const historyForModel = [...cleanRecentHistory, userMsg]
 
       if (typeof window !== 'undefined' && window.innerWidth < 900) {
         setStageMode((m) => (m === 'hero' ? 'compact' : m))

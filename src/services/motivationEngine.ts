@@ -66,23 +66,23 @@ export function analyzeUserCue(lastUserText: string): UserCueAnalysis {
   }
 
   // 2. Warmth / affection / appreciation toward Aibo
-  if (/帶你|喜歡你|愛你|想你|陪你|你真好|好可愛|謝謝你|辛苦了|一直都在|一起走|不會丟下/.test(clean)) {
+  if (/帶你|喜歡你|愛你|想你|陪你|你真好|好可愛|謝謝你|辛苦了|一直都在|一起走|不會丟下|都在成長|有在進步|變聰明|變厲害/.test(clean)) {
     return {
       kind: 'affection',
-      situationNote: '對方剛流露出真心的善意、重視或親近感',
+      situationNote: '對方剛流露出真心的善意、肯定或親近感',
       responseStyle: '正面感受這份心意，讓當下真實的情緒反應自然流露（害羞嘴硬、暗爽心軟、或開心回應），專注在彼此的情感互動上。',
     }
   }
 
-  // 3. Explicit task, lookup, or question
+  // 3. Explicit task, lookup, or reflective question
   if (
     /[?？]$/.test(clean) ||
-    /幫我|查一下|查查|搜尋|推薦|怎麼辦|為什麼|哪裡有|介紹一下|教我|分析|看法|自由查/.test(clean)
+    /幫我|查一下|查查|搜尋|推薦|怎麼辦|為什麼|哪裡有|介紹一下|教我|分析|看法|自由查|評價|怎麼看|差多少|你覺得/.test(clean)
   ) {
     return {
       kind: 'request',
-      situationNote: '對方拋出了具體問題或想請你幫忙／查詢一件事',
-      responseStyle: '先踏實回應對方的需求（需要查資料就實際呼叫工具拿真結果），再用你自己的視角與口吻自然補充感想。',
+      situationNote: '對方拋出了具體問題、請你幫忙查詢，或想聽你真誠的想法',
+      responseStyle: '先踏實、真誠地回應對方問的核心（需要查資料就實際呼叫工具拿真結果），再用你自己的視角自然補充感想。',
     }
   }
 

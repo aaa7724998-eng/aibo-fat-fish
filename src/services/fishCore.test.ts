@@ -1298,6 +1298,65 @@ describe('motivationEngine situational & internal drive responsiveness', () => {
     expect(affectionBrief.activeDrives.some((d) => d.includes('深海管水母冷知識'))).toBe(false)
     expect(affectionBrief.activeDrives[0]).toContain('心裡')
   })
+
+  it('context-gates vitals, wishes, life schedule, and catchphrases so non-food reflective turns stay completely free of rice/tail keyword spam', () => {
+    const now = new Date('2026-12-03T20:00:00')
+    const crisPersonality = { ...DEFAULT_PERSONALITY, userCallsign: 'Cris' }
+    const life = createInitialLifeState(crisPersonality, now)
+    const wishes = [
+      {
+        id: 'w_rice',
+        title: '要是我能一鍵召喚雲端白飯外送就好了',
+        reason: '想吃熱白飯',
+        category: 'companion' as const,
+        emoji: '🍱',
+        status: 'pending' as const,
+        source: 'chat' as const,
+        createdAt: now.getTime(),
+      },
+    ]
+
+    const reflectivePrompt = buildFishSystemPrompt({
+      personality: crisPersonality,
+      vitals: createInitialVitals(now.getTime()),
+      memories: [],
+      nicknames: [],
+      life,
+      wishes,
+      recentMessages: [
+        {
+          id: 'u_ref',
+          role: 'user',
+          content: '那你自己評價自己的話 你覺得你現在差多少',
+          createdAt: now.getTime(),
+        },
+      ],
+    })
+    expect(reflectivePrompt).not.toContain('白飯')
+    expect(reflectivePrompt).not.toContain('尾鰭')
+    expect(reflectivePrompt).not.toContain('本魚')
+    expect(reflectivePrompt).not.toContain('本鯨')
+    expect(reflectivePrompt).not.toContain('雲端白飯外送')
+
+    const foodPrompt = buildFishSystemPrompt({
+      personality: crisPersonality,
+      vitals: createInitialVitals(now.getTime()),
+      memories: [],
+      nicknames: [],
+      life,
+      wishes,
+      recentMessages: [
+        {
+          id: 'u_food',
+          role: 'user',
+          content: '你幫我查一下北港美食',
+          createdAt: now.getTime(),
+        },
+      ],
+    })
+    expect(foodPrompt).toContain('今日白飯')
+    expect(foodPrompt).toContain('吃貨屬性')
+  })
 })
 
 
