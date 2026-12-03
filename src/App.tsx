@@ -51,6 +51,12 @@ import {
   parseImportedBackup,
   savePersistedState,
 } from './services/storage'
+import {
+  checkAppUpdate,
+  downloadAndInstallUpdate,
+  type DownloadProgressEvent,
+  type UpdateCheckResult,
+} from './services/updaterBridge'
 import type {
   AppPersistedState,
   ChatImage,
@@ -88,6 +94,11 @@ export default function App() {
   const [stageBubble, setStageBubble] = useState('')
   const [stageMode, setStageMode] = useState<StageMode>('hero')
   const [toast, setToast] = useState('')
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null)
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false)
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressEvent | null>(null)
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
   >(null)
@@ -104,6 +115,22 @@ export default function App() {
   useEffect(() => {
     stateRef.current = state
   }, [state])
+
+  // Silent background update check 2.5s after launch on Android APK
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void checkAppUpdate()
+        .then((res) => {
+          if (res?.hasUpdate) {
+            setUpdateInfo(res)
+          }
+        })
+        .catch(() => {
+          // silent fail when offline
+        })
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -140,6 +167,48 @@ export default function App() {
       showToast('📲 正在安裝 Aibo 大肥魚到手機主畫面！')
     }
   }, [installPrompt, showToast])
+
+  const handleCheckUpdate = useCallback(async () => {
+    setCheckingUpdate(true)
+    try {
+      const res = await checkAppUpdate()
+      if (!res) {
+        showToast('網頁版重新整理即可自動取得最新版本！')
+        return
+      }
+      setUpdateInfo(res)
+      setUpdateBannerDismissed(false)
+      if (res.hasUpdate) {
+        showToast(`✨ 發現新版 v${res.latestVersionName}！可直接點一鍵更新`)
+      } else {
+        showToast(`✅ 目前已經是最新版本（v${res.currentVersionName}）`)
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '檢查更新失敗')
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }, [showToast])
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!updateInfo?.apkUrl || downloadingUpdate) return
+    setDownloadingUpdate(true)
+    setDownloadProgress({ percent: 0, downloadedMb: '0.0', totalMb: '' })
+    try {
+      const res = await downloadAndInstallUpdate(updateInfo.apkUrl, (ev) => {
+        setDownloadProgress(ev)
+      })
+      if (res.needsInstallPermission) {
+        showToast('請先開啟「允許來自此來源的應用程式」權限，再點一次更新！')
+      } else if (res.started) {
+        showToast('📦 下載完成！請在彈出的系統視窗點「更新」')
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '下載更新失敗')
+    } finally {
+      setDownloadingUpdate(false)
+    }
+  }, [updateInfo, downloadingUpdate, showToast])
 
   useEffect(() => {
     if (!toast) return
@@ -845,6 +914,53 @@ export default function App() {
         </div>
       </header>
 
+      {updateInfo?.hasUpdate && !updateBannerDismissed && (
+        <div className="update-banner" role="status">
+          <div className="update-banner-row">
+            <span>
+              ✨ 發現新版 v{updateInfo.latestVersionName}！
+              {downloadingUpdate && downloadProgress && downloadProgress.percent >= 0
+                ? ` 下載中 ${downloadProgress.percent}%`
+                : ''}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="update-banner-btn"
+                disabled={downloadingUpdate}
+                onClick={() => void handleInstallUpdate()}
+              >
+                {downloadingUpdate ? '下載中…' : '一鍵更新'}
+              </button>
+              {!downloadingUpdate && (
+                <button
+                  type="button"
+                  onClick={() => setUpdateBannerDismissed(true)}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#fff',
+                    fontSize: 15,
+                    padding: '0 4px',
+                  }}
+                  aria-label="暫時關閉更新提示"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+          {downloadingUpdate && (
+            <div className="update-progress-track">
+              <div
+                className="update-progress-fill"
+                style={{ width: `${Math.max(8, downloadProgress?.percent ?? 10)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       <main className="main-body">
         {activeTab === 'chat' && (
           <div className="chat-workspace">
@@ -1082,6 +1198,12 @@ export default function App() {
         settings={state.settings}
         canNativeInstall={Boolean(installPrompt)}
         isInstalledPwa={isInstalledPwa}
+        updateInfo={updateInfo}
+        checkingUpdate={checkingUpdate}
+        downloadingUpdate={downloadingUpdate}
+        downloadProgress={downloadProgress}
+        onCheckUpdate={() => void handleCheckUpdate()}
+        onInstallUpdate={() => void handleInstallUpdate()}
         onTriggerInstall={() => void handleTriggerInstall()}
         onToggleNotifications={(en) => void handleToggleNotifications(en)}
         onTestNotification={() => void handleTestNotification()}

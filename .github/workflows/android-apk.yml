@@ -51,10 +51,22 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Prepare APK artifact
+      - name: Prepare APK & version metadata
         run: |
           mkdir -p release-out
           cp android/app/build/outputs/apk/release/app-release.apk release-out/aibo-fat-fish.apk
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          jq -n \
+            --argjson versionCode "$VERSION_CODE" \
+            --arg versionName "$VERSION_NAME" \
+            --arg apkUrl "https://github.com/aaa7724998-eng/aibo-fat-fish/releases/download/latest-apk/aibo-fat-fish.apk" \
+            --arg notes "$COMMIT_MSG" \
+            --arg publishedAt "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
+            '{versionCode: $versionCode, versionName: $versionName, apkUrl: $apkUrl, notes: $notes, publishedAt: $publishedAt}' \
+            > release-out/latest-version.json
+          cat release-out/latest-version.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -62,17 +74,17 @@ jobs:
           name: aibo-fat-fish-apk
           path: release-out/aibo-fat-fish.apk
 
-      - name: Publish latest signed APK to GitHub Releases
+      - name: Publish latest signed APK & version manifest to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Aibo 大肥魚 Android App (固定簽章可覆蓋更新版)
+          name: Aibo 大肥魚 Android App (v1.1.${{ github.run_number }})
           body: |
-            🐋 **Aibo 大肥魚** 最新自動編譯的正式簽章 Android 安裝檔！（Build #${{ github.run_number }}）
+            🐋 **Aibo 大肥魚** 最新自動編譯的正式簽章 Android 安裝檔！（v1.1.${{ github.run_number }}）
 
-            ### 安裝與更新方式
-            - **已採用固定 Release 簽章＋自動遞增版本號**：裝上這版之後，未來出任何新功能只要直接下載新的 `aibo-fat-fish.apk` 點「**更新**」即可一鍵覆蓋，所有記憶、API Key、體重與睡眠紀錄完整保留！
-            - *(若手機先前裝的是早期 Debug 簽章版，僅需最後一次先備份 JSON → 移除舊版 → 安裝此正式簽章版 → 匯入還原即可。)*
-          files: release-out/aibo-fat-fish.apk
+            - **支援 App 內建一鍵檢查與自動更新**：以後打開 App 發現新版直接點一下就會自動下載並彈出更新視窗，再也不用開瀏覽器找連結！
+          files: |
+            release-out/aibo-fat-fish.apk
+            release-out/latest-version.json
           prerelease: false
           make_latest: true

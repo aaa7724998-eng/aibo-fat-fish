@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(FishHealthConnectPlugin.class);
         registerPlugin(FishBackgroundPlugin.class);
+        registerPlugin(FishUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

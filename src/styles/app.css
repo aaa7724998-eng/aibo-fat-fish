@@ -1974,3 +1974,50 @@
   35% { opacity: 0.9; }
   100% { opacity: 0; transform: translate(18px, -28px) scale(1.15); }
 }
+
+/* ===== In-App Auto-Update Banner ===== */
+.update-banner {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, var(--whale) 0%, #3792ff 100%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  z-index: 22;
+}
+
+.update-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-banner-btn {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: #ffffff;
+  color: var(--whale-strong);
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: #ffffff;
+  transition: width 0.2s ease;
+}

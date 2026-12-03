@@ -3,9 +3,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   ExternalLink,
   Layers,
   Plug,
+  RefreshCw,
   RotateCcw,
   Smartphone,
   X,
@@ -24,6 +26,11 @@ import {
   triggerTestBackgroundAiPush,
 } from '../services/backgroundBridge'
 import { isNativeAndroid } from '../services/nativeBridge'
+import {
+  type DownloadProgressEvent,
+  getInstalledAppVersion,
+  type UpdateCheckResult,
+} from '../services/updaterBridge'
 import type { AppSettings, ProviderId, ThemeMode } from '../types/fish'
 
 interface SettingsModalProps {
@@ -31,6 +38,12 @@ interface SettingsModalProps {
   settings: AppSettings
   canNativeInstall: boolean
   isInstalledPwa: boolean
+  updateInfo: UpdateCheckResult | null
+  checkingUpdate: boolean
+  downloadingUpdate: boolean
+  downloadProgress: DownloadProgressEvent | null
+  onCheckUpdate: () => void
+  onInstallUpdate: () => void
   onTriggerInstall: () => void
   onToggleNotifications: (enabled: boolean) => void
   onTestNotification: () => void
@@ -45,6 +58,12 @@ export function SettingsModal({
   settings,
   canNativeInstall,
   isInstalledPwa,
+  updateInfo,
+  checkingUpdate,
+  downloadingUpdate,
+  downloadProgress,
+  onCheckUpdate,
+  onInstallUpdate,
   onTriggerInstall,
   onToggleNotifications,
   onTestNotification,
@@ -66,9 +85,16 @@ export function SettingsModal({
     lastAiPushText: '',
   })
 
+  const [appVer, setAppVer] = useState<{ isNative: boolean; versionCode: number; versionName: string }>({
+    isNative: false,
+    versionCode: 0,
+    versionName: 'Web PWA',
+  })
+
   useEffect(() => {
     if (!open) return
     void getBackgroundStatus().then(setBgStatus)
+    void getInstalledAppVersion().then(setAppVer)
   }, [open])
 
   if (!open) return null
@@ -124,46 +150,118 @@ export function SettingsModal({
         </div>
 
         <div className="modal-body">
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 14,
-              background: 'var(--whale-soft)',
-              border: '1px solid var(--whale-border)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Smartphone size={15} /> 安裝到手機主畫面（PWA）
-              </strong>
-              {isInstalledPwa && (
-                <span style={{ fontSize: 11.5, color: 'var(--success)', fontWeight: 700 }}>
-                  已安裝完成
+          {appVer.isNative ? (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 14,
+                background: 'var(--whale-soft)',
+                border: '1.5px solid var(--whale-border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Download size={15} /> App 自動更新（免開瀏覽器）
+                </strong>
+                <span style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: 'var(--whale)', fontWeight: 700 }}>
+                  v{appVer.versionName}
                 </span>
+              </div>
+
+              {updateInfo?.hasUpdate ? (
+                <div style={{ fontSize: 12.5, color: 'var(--ink-primary)', fontWeight: 600 }}>
+                  ✨ 發現新版 <strong>v{updateInfo.latestVersionName}</strong>
+                  {updateInfo.notes ? `：${updateInfo.notes.slice(0, 60)}` : ''}
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  點下方按鈕直接檢查 GitHub 最新版，有新版會直接在 App 裡下載並跳出系統更新視窗。
+                </div>
+              )}
+
+              {downloadingUpdate && (
+                <div>
+                  <div style={{ fontSize: 12, fontFamily: 'var(--font-mono)', marginBottom: 4 }}>
+                    正在下載更新…{' '}
+                    {downloadProgress && downloadProgress.percent >= 0
+                      ? `${downloadProgress.percent}% (${downloadProgress.downloadedMb}/${downloadProgress.totalMb} MB)`
+                      : '準備中'}
+                  </div>
+                  <div className="rank-bar-track">
+                    <div
+                      className="rank-bar-fill"
+                      style={{ width: `${Math.max(8, downloadProgress?.percent ?? 10)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="chip-row">
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={checkingUpdate || downloadingUpdate}
+                  onClick={onCheckUpdate}
+                >
+                  <RefreshCw size={13} /> {checkingUpdate ? '檢查中…' : '檢查最新版本'}
+                </button>
+                {updateInfo?.hasUpdate && (
+                  <button
+                    type="button"
+                    className="btn primary sm"
+                    disabled={downloadingUpdate}
+                    onClick={onInstallUpdate}
+                  >
+                    <Download size={13} /> {downloadingUpdate ? '下載中…' : '一鍵下載並更新'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 14,
+                background: 'var(--whale-soft)',
+                border: '1px solid var(--whale-border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Smartphone size={15} /> 安裝到手機主畫面（PWA）
+                </strong>
+                {isInstalledPwa && (
+                  <span style={{ fontSize: 11.5, color: 'var(--success)', fontWeight: 700 }}>
+                    已安裝完成
+                  </span>
+                )}
+              </div>
+              {!isInstalledPwa && canNativeInstall ? (
+                <button type="button" className="btn primary sm" onClick={onTriggerInstall}>
+                  <Smartphone size={14} /> 一鍵安裝為手機 App
+                </button>
+              ) : !isInstalledPwa ? (
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+                  <div>
+                    <strong>Android Chrome</strong>：點瀏覽器右上角「⋮」→「安裝應用程式」或「加到主畫面」
+                  </div>
+                  <div>
+                    <strong>iPhone Safari</strong>：點底部「分享」圖示 →「加入主畫面」→「新增」
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                  你現在已經是用手機獨立 App 模式開啟大肥魚囉！
+                </div>
               )}
             </div>
-            {!isInstalledPwa && canNativeInstall ? (
-              <button type="button" className="btn primary sm" onClick={onTriggerInstall}>
-                <Smartphone size={14} /> 一鍵安裝為手機 App
-              </button>
-            ) : !isInstalledPwa ? (
-              <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                <div>
-                  <strong>Android Chrome</strong>：點瀏覽器右上角「⋮」→「安裝應用程式」或「加到主畫面」
-                </div>
-                <div>
-                  <strong>iPhone Safari</strong>：點底部「分享」圖示 →「加入主畫面」→「新增」
-                </div>
-              </div>
-            ) : (
-              <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                你現在已經是用手機獨立 App 模式開啟大肥魚囉！
-              </div>
-            )}
-          </div>
+          )}
 
           <div className="field-group">
             <span className="field-label">主力推薦（免費額度優先）</span>
